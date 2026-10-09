@@ -1,0 +1,313 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { build } = require('./build.js');
+const project = path.resolve(__dirname, '..');
+const name = require('../package.json').name;
+async function fixture(action) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), name + '-build-'));
+  try {
+    for (const file of ['index.js', 'src', 'package.json', 'LICENSE.md'])
+      fs.cpSync(path.join(project, file), path.join(root, file), { recursive: true });
+    fs.mkdirSync(path.join(root, 'dist'));
+    fs.writeFileSync(path.join(root, 'dist/previous.txt'), 'previous valid release');
+    await action(root);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+function previous(root) {
+  assert.equal(fs.readFileSync(path.join(root, 'dist/previous.txt'), 'utf8'), 'previous valid release');
+}
+test('complete build creates executable bundles and a map of the readable bundle', () =>
+  fixture(async (root) => {
+    await build({ root });
+    assert.deepEqual(
+      fs.readdirSync(path.join(root, 'dist')).sort(),
+      [name + '.js', name + '.min.js', name + '.min.js.map'].sort()
+    );
+    const source = require(path.join(root, 'index.js'));
+    for (const suffix of ['.js', '.min.js']) {
+      const api = require(path.join(root, 'dist', name + suffix));
+      assert.equal(typeof api, typeof source);
+      assert.deepEqual(Object.keys(api), Object.keys(source));
+    }
+    const readable = fs.readFileSync(path.join(root, 'dist', name + '.js'), 'utf8');
+    const map = JSON.parse(fs.readFileSync(path.join(root, 'dist', name + '.min.js.map'), 'utf8'));
+    assert.ok(map.sourcesContent.includes(readable));
+    assert.equal(map.file, name + '.min.js');
+  }));
+test('bundle failure preserves the previous release and stops minification', () =>
+  fixture(async (root) => {
+    fs.writeFileSync(path.join(root, 'index.js'), 'invalid syntax !!!!');
+    let minified = false;
+    await assert.rejects(
+      build({
+        root,
+        minify() {
+          minified = true;
+        }
+      })
+    );
+    assert.equal(minified, false);
+    previous(root);
+  }));
+test('minifier failure preserves the previous release', () =>
+  fixture(async (root) => {
+    await assert.rejects(
+      build({
+        root,
+        minify() {
+          throw Error('minifier fault');
+        }
+      }),
+      /minifier fault/
+    );
+    previous(root);
+  }));
+test('invalid minified output is rejected before replacement', () =>
+  fixture(async (root) => {
+    await assert.rejects(
+      build({
+        root,
+        minify() {
+          return { code: '!@broken', map: '{}' };
+        }
+      })
+    );
+    previous(root);
+  }));
+test('replacement failure restores the previous release', () =>
+  fixture(async (root) => {
+    const ops = {
+      ...fs,
+      renameSync(from, to) {
+        if (path.basename(from) === 'output') throw Error('replacement fault');
+        return fs.renameSync(from, to);
+      }
+    };
+    await assert.rejects(build({ root, fs: ops }), /replacement fault/);
+    previous(root);
+  }));
+test('rollback failure retains and reports the old release', () =>
+  fixture(async (root) => {
+    const ops = {
+      ...fs,
+      renameSync(from, to) {
+        if (['output', 'previous-dist'].includes(path.basename(from))) throw Error('rename fault');
+        return fs.renameSync(from, to);
+      }
+    };
+    await assert.rejects(build({ root, fs: ops }), (error) => {
+      assert.match(error.message, /previous dist is preserved at/);
+      const stage = fs.readdirSync(root).find((file) => file.startsWith('.build-'));
+      assert.equal(
+        fs.readFileSync(path.join(root, stage, 'previous-dist/previous.txt'), 'utf8'),
+        'previous valid release'
+      );
+      return true;
+    });
+  }));
+test('cleanup failure preserves the original build error and reports the staging path', () =>
+  fixture(async (root) => {
+    const ops = {
+      ...fs,
+      rmSync() {
+        throw Error('cleanup fault');
+      }
+    };
+    await assert.rejects(
+      build({
+        root,
+        fs: ops,
+        minify() {
+          throw Error('minifier fault');
+        }
+      }),
+      (error) => {
+        assert.match(error.message, /minifier fault/);
+        assert.match(error.message, /cleanup fault/);
+        assert.match(error.message, /\.build-/);
+        return true;
+      }
+    );
+    previous(root);
+  }));
+test('failed first build leaves no partial dist', () =>
+  fixture(async (root) => {
+    fs.rmSync(path.join(root, 'dist'), { recursive: true });
+    await assert.rejects(
+      build({
+        root,
+        minify() {
+          throw Error('minifier fault');
+        }
+      })
+    );
+    assert.equal(fs.existsSync(path.join(root, 'dist')), false);
+  }));
+
+for (const [label, code] of [
+  ['runtime error', 'throw Error("staged runtime failure");'],
+  ['missing public API', 'module.exports = {};']
+]) {
+  test('syntax-valid ' + label + ' preserves the previous release', () =>
+    fixture(async (root) => {
+      await assert.rejects(
+        build({
+          root,
+          minify(input, options) {
+            const result = require('terser').minify_sync(input, options);
+            result.code = code + '\n//# sourceMappingURL=' + name + '.min.js.map';
+            return result;
+          }
+        })
+      );
+      previous(root);
+    })
+  );
+}
+
+test('standalone bundles carry the version and complete MIT permission notice', () =>
+  fixture(async (root) => {
+    await build({ root });
+    for (const suffix of ['.js', '.min.js']) {
+      const code = fs.readFileSync(path.join(root, 'dist', name + suffix), 'utf8');
+      assert.ok(code.includes(name + ' v' + require('../package.json').version));
+      assert.ok(code.includes('Permission is hereby granted, free of charge'));
+      assert.ok(code.includes('THE SOFTWARE IS PROVIDED "AS IS"'));
+    }
+  }));
+
+test('source-map content accepts checkout line endings but rejects changed source', () =>
+  fixture(async (root) => {
+    await build({
+      root,
+      minify(input, options) {
+        const result = require('terser').minify_sync(input, options);
+        const map = JSON.parse(result.map);
+        map.sourcesContent = map.sourcesContent.map((text) => text.replace(/\r?\n/g, '\r\n'));
+        result.map = JSON.stringify(map);
+        return result;
+      }
+    });
+    const before = fs.readFileSync(path.join(root, 'dist', name + '.js'));
+    await assert.rejects(
+      build({
+        root,
+        minify(input, options) {
+          const result = require('terser').minify_sync(input, options);
+          const map = JSON.parse(result.map);
+          map.sourcesContent[0] += '\nchanged embedded source';
+          result.map = JSON.stringify(map);
+          return result;
+        }
+      }),
+      /source map/i
+    );
+    assert.deepEqual(fs.readFileSync(path.join(root, 'dist', name + '.js')), before);
+  }));
+
+for (const failure of [undefined, null, false, 0, '']) {
+  test('falsy minifier failure ' + String(failure) + ' cannot report a successful build', () =>
+    fixture(async (root) => {
+      await assert.rejects(
+        build({
+          root,
+          minify() {
+            throw failure;
+          }
+        }),
+        (error) => error === failure
+      );
+      previous(root);
+      assert.deepEqual(
+        fs.readdirSync(root).filter((file) => file.startsWith('.build-')),
+        []
+      );
+    })
+  );
+}
+
+test('cleanup retains a null minifier failure together with the cleanup error', () =>
+  fixture(async (root) => {
+    const cleanupError = new Error('cleanup denied');
+    const ops = {
+      ...fs,
+      rmSync() {
+        throw cleanupError;
+      }
+    };
+    await assert.rejects(
+      build({
+        root,
+        fs: ops,
+        minify() {
+          throw null;
+        }
+      }),
+      (error) => {
+        assert.ok(error instanceof AggregateError);
+        assert.deepEqual(error.errors, [null, cleanupError]);
+        return true;
+      }
+    );
+    previous(root);
+  }));
+
+function withCompiler(compiler) {
+  const filename = path.join(__dirname, 'build.js');
+  const actualRequire = require('node:module').createRequire(filename);
+  const mockedWebpack = Object.assign(() => compiler, { BannerPlugin: class {} });
+  const context = {
+    module: { exports: {} },
+    __dirname,
+    process,
+    console,
+    AggregateError,
+    require(name) {
+      return name === 'webpack' ? mockedWebpack : actualRequire(name);
+    }
+  };
+  require('node:vm').runInNewContext(fs.readFileSync(filename, 'utf8'), context, { filename });
+  return context.module.exports.build;
+}
+
+for (const closeFails of [false, true]) {
+  test('a synchronous null compiler failure survives cleanup: ' + closeFails, () =>
+    fixture(async (root) => {
+      const cleanupError = new Error('compiler close denied');
+      let closed = false;
+      const runBuild = withCompiler({
+        run() {
+          throw null;
+        },
+        close(done) {
+          closed = true;
+          done(closeFails ? cleanupError : undefined);
+        }
+      });
+      let minified = false;
+      await assert.rejects(
+        runBuild({
+          root,
+          minify() {
+            minified = true;
+          }
+        }),
+        (error) => {
+          if (!closeFails) return error === null;
+          assert.ok(error instanceof AggregateError);
+          assert.deepEqual(Array.from(error.errors), [null, cleanupError]);
+          return true;
+        }
+      );
+      assert.equal(closed, true);
+      assert.equal(minified, false);
+      previous(root);
+    })
+  );
+}

@@ -1,0 +1,48 @@
+'use strict';
+// Real npm packing/installation: invoke separately, never inside verify:checks.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const root = process.env.GTF_REVIEW_ROOT || path.resolve(__dirname, '../..');
+const npm = require(path.join(root, 'test/helpers/npm'));
+for (const fails of [false, true]) {
+  test('installed documentation is executed under parent runner context; fails=' + fails, (t) => {
+    const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'template-a07-package-'));
+    t.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
+    const project = path.join(temporary, 'project');
+    fs.mkdirSync(project);
+    for (const name of ['package.json', 'package-lock.json', 'index.js', 'index.d.ts', 'README.md', 'LICENSE.md', 'CHANGELOG.md',
+      'src', 'dist', 'docs', 'scripts', 'test', 'examples']) {
+      fs.cpSync(path.join(root, name), path.join(project, name), { recursive: true });
+    }
+    const metadata = JSON.parse(npm(['pack', '--ignore-scripts', '--offline', '--json', '--pack-destination', temporary], project));
+    const tarball = path.join(temporary, metadata[0].filename);
+    fs.appendFileSync(path.join(project, 'test/readme-examples.test.js'),
+      '\ntest("A07 installed documentation control", () => { console.log("A07_DOCUMENTATION_EXECUTED");' +
+      (fails ? 'assert.fail("A07_INTENDED_DOCUMENTATION_ASSERTION");' : '') + ' });\n');
+    const result = spawnSync(process.execPath, ['scripts/test-package.js', '--tarball', tarball], {
+      cwd: project,
+      encoding: 'utf8',
+      timeout: 60000,
+      maxBuffer: 8 * 1024 * 1024,
+      env: { ...process.env, NODE_TEST_CONTEXT: 'child-v8' }
+    });
+    assert.ifError(result.error);
+    const output = result.stdout + result.stderr;
+    assert.equal(result.signal, null, output);
+    assert.match(output, /^# A07_DOCUMENTATION_EXECUTED$/m);
+    assert.doesNotMatch(output, /skipping running files/);
+    assert.equal(result.status, fails ? 1 : 0, output);
+    if (fails) {
+      assert.match(output, /A07_INTENDED_DOCUMENTATION_ASSERTION/);
+      assert.match(output, /failureType: 'testCodeFailure'/);
+      assert.match(output, /^# fail 1$/m);
+      assert.doesNotMatch(output, /Verified installed/);
+    } else {
+      assert.match(output, /Verified installed go-template-fn@2\.0\.0/);
+    }
+  });
+}

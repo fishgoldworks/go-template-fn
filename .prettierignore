@@ -1,0 +1,31 @@
+# Dependencies and package-manager state
+node_modules/
+
+# Generated distributions and documentation
+/README.md
+/artifacts/
+/dist/
+/docs/API.md
+/docs/api/
+
+# Build staging and temporary files
+.tmp/
+/.build-*/
+__pycache__/
+
+# Coverage and local test results
+/coverage/
+
+# Lockfiles
+/package-lock.json
+
+# Historical records and third-party material
+/reviews/
+/CHANGELOG.md
+/LICENSE.md
+/benchmarks/fixtures/LICENSE.md
+/benchmarks/fixtures/pre-*.js
+
+# Editor and operating-system files
+.DS_Store
+/nbproject/

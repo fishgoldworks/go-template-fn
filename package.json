@@ -1,38 +1,82 @@
 {
-    "name": "go-template-fn",
-    "description": "String template and interpolation utility",
-    "author": "Michael Ko",
-    "email": "koyote130708@gmail.com",
-    "version": "1.1.0",
-    "license": "GNU LGPLv3",
-    "keywords": [
-        "template", 
-        "string template",
-        "string interpolation"
-    ],
-    "homepage": "https://github.com/koyote130708/go-template-fn",
-    "repository": {
-        "type": "git",
-        "url": "https://github.com/koyote130708/go-template-fn.git"
-    },
-    "main": "index.js",
-    "scripts": {
-        "build": "npm run bundle & npm run minify",
-        "bundle": "webpack build --mode=none --progress --entry ./index.js -o ./dist --output-filename go-template-fn.js --output-library-name=template --output-library-type=umd --output-global-object=this",
-        "minify": "uglifyjs ./dist/go-template-fn.js -c -m --source-map -o ./dist/go-template-fn.min.js",
-        "test": "mocha -u tdd test/*.js",
-        "coverage": "c8 --clean npm run test",
-        "docs": "documentation readme index.js --section=Documentation",
-        "docs:html": "documentation build index.js -f html -o docs"
-    },
-    "devDependencies": {
-        "c8": "^7.12.0",
-        "chai": "^4.3.6",
-        "documentation": "^14.0.0",
-        "mocha": "^10.0.0",
-        "uglify-js": "^3.17.3",
-        "webpack": "^5.74.0",
-        "webpack-cli": "^4.10.0"
-    },
-    "engine": "node >= 0.10"
+  "name": "go-template-fn",
+  "version": "2.0.0",
+  "description": "String template and interpolation utility",
+  "license": "MIT",
+  "author": "Michael Ko",
+  "email": "koyote130708@gmail.com",
+  "keywords": [
+    "template",
+    "string template",
+    "string interpolation"
+  ],
+  "homepage": "https://github.com/koyote130708/go-template-fn",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/koyote130708/go-template-fn.git"
+  },
+  "bugs": {
+    "url": "https://github.com/koyote130708/go-template-fn/issues"
+  },
+  "engines": {
+    "node": ">=8.0.0"
+  },
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "src/template.js",
+    "dist/go-template-fn.js",
+    "dist/go-template-fn.min.js",
+    "dist/go-template-fn.min.js.map",
+    "LICENSE.md",
+    "README.md",
+    "docs/API.md",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "node scripts/build.js",
+    "docs": "node scripts/docs.js",
+    "docs:html": "npm run docs && node scripts/docs-html.js",
+    "pack:package": "node scripts/pack-package.js",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix --max-warnings 0",
+    "format": "prettier . --write",
+    "format:check": "prettier . --check",
+    "test": "node scripts/test.js",
+    "test:docs": "node scripts/docs.js --check && node --test scripts/test-docs.js scripts/test-docs-html.js test/examples.test.js test/readme-examples.test.js",
+    "test:types": "tsc -p test/types/tsconfig.json && tsc -p test/types/tsconfig.global.json && tsc -p test/types/tsconfig.exact-optional.json && npm run test:types:runtime",
+    "test:types:runtime": "node scripts/test-types-runtime.js",
+    "test:build": "node --test scripts/test-build.js scripts/test-build-lifecycle.js scripts/test-package-workflow.js",
+    "test:tooling": "node --test scripts/test-benchmark.js scripts/test-mutation-target.js scripts/test-quality-workflow.js scripts/test-package-contents.js scripts/test-runner-workflow.js",
+    "test:artifacts": "node scripts/test-artifacts.js",
+    "test:package": "node scripts/test-package.js",
+    "test:browser": "python scripts/test-browser.py",
+    "test:mutations": "node scripts/test-mutations.js",
+    "coverage": "npm test -- --experimental-test-coverage --test-coverage-include=\"src/**/*.js\" --test-coverage-include=\"index.js\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100",
+    "verify": "node scripts/verify.js",
+    "verify:all": "node scripts/verify.js --all",
+    "verify:candidate": "node scripts/verify-candidate.js",
+    "verify:checks": "npm run lint && npm run format:check && npm run test:docs && npm run coverage && npm run test:types && npm run test:build && npm run test:artifacts && npm run test:tooling && npm run test:mutations",
+    "verify:release": "node scripts/verify-release.js",
+    "benchmark": "node scripts/benchmark.js",
+    "benchmark:api": "node scripts/benchmark.js benchmarks/fixtures/pre-api.js src/template.js",
+    "benchmark:inspection": "node scripts/benchmark-inspection.js",
+    "benchmark:review": "node scripts/benchmark.js benchmarks/fixtures/pre-final-review.js src/template.js",
+    "prepack": "npm run build && npm run verify:checks",
+    "prepublishOnly": "npm run verify:all"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.11.0",
+    "globals": "16.5.0",
+    "markdown-it": "15.0.2",
+    "prettier": "3.9.6",
+    "terser": "5.51.2",
+    "typescript": "5.8.3",
+    "typescript-eslint": "8.70.1",
+    "webpack": "5.111.1"
+  }
 }

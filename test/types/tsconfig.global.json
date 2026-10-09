@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2020",
+    "module": "none",
+    "moduleResolution": "node",
+    "moduleDetection": "legacy",
+    "types": []
+  },
+  "files": ["global.ts"]
+}

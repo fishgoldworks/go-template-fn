@@ -1,3 +1,21 @@
-nbproject
-node_modules
-**/.tmp
+# Dependencies and package-manager state
+node_modules/
+
+# Generated distributions and documentation
+/artifacts/
+/docs/api/
+
+# Build staging and temporary files
+.tmp/
+/.build-*/
+__pycache__/
+
+# Coverage and local test results
+/coverage/
+
+# Package archives
+*.tgz
+
+# Editor and operating-system files
+.DS_Store
+/nbproject/
