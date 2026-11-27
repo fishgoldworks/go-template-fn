@@ -13,7 +13,7 @@ function fixture(t) {
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   fs.mkdirSync(path.join(directory, 'scripts'));
   fs.mkdirSync(path.join(directory, 'test'));
-  for (const name of ['test.js', 'independent-test-env.js']) {
+  for (const name of ['test.js', 'independent-test-env.js', 'coverage-inventory.js']) {
     fs.copyFileSync(path.join(root, 'scripts', name), path.join(directory, 'scripts', name));
   }
   fs.writeFileSync(
@@ -136,7 +136,7 @@ test('artifact command cannot approve a failing nested consumer test', (t) => {
     fs.copyFileSync(path.join(root, name), path.join(directory, name));
   }
   fs.cpSync(path.join(root, 'src'), path.join(directory, 'src'), { recursive: true });
-  fs.cpSync(path.join(root, 'dist'), path.join(directory, 'dist'), { recursive: true });
+  fs.cpSync(path.join(root, 'package/dist'), path.join(directory, 'package/dist'), { recursive: true });
   fs.writeFileSync(
     path.join(directory, 'test/distribution.test.js'),
     "require('node:test')('artifact consumer', () => { throw new Error('INTENDED_ARTIFACT_ASSERTION'); });\n"
@@ -198,6 +198,122 @@ function contextEnvironment(marker, extras = {}) {
   }
   env[marker] = 'child-v8';
   return env;
+}
+
+for (const uncovered of [
+  undefined,
+  'index.js',
+  'src/unloaded.js',
+  'src/nested/value.js',
+  'src/unloaded.cjs',
+  'src/unloaded.mjs'
+]) {
+  test('coverage inventories unloaded source modules; uncovered=' + uncovered, (t) => {
+    const directory = fixture(t);
+    fs.mkdirSync(path.join(directory, 'src'));
+    fs.writeFileSync(path.join(directory, 'src/value.js'), 'module.exports = 42;\n');
+    if (uncovered) {
+      const file = path.join(directory, uncovered);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, 'module.exports = 99;\n');
+    }
+    fs.writeFileSync(
+      path.join(directory, 'test/check.test.js'),
+      "require('node:test')('loaded module control', () => require('node:assert/strict').equal(require('../src/value'), 42));\n"
+    );
+    const scripts = require('../package.json').scripts;
+    fs.writeFileSync(
+      path.join(directory, 'package.json'),
+      JSON.stringify({ scripts: { test: scripts.test, coverage: scripts.coverage } })
+    );
+
+    let status = 0;
+    let output;
+    try {
+      output = runNpm(['run', 'coverage'], { cwd: directory, timeout: 30000 });
+    } catch (error) {
+      if (!Number.isInteger(error.status)) throw error;
+      status = error.status;
+      output = error.message;
+    }
+
+    assert.match(output, /value\.js/);
+    assert.equal(status, uncovered ? 1 : 0, output);
+    if (uncovered) assert.ok(output.includes('Missing source coverage entry: ' + uncovered), output);
+  });
+}
+
+for (const extension of ['cjs', 'mjs']) {
+  test('coverage includes loaded .' + extension + ' source modules', (t) => {
+    const directory = fixture(t);
+    fs.mkdirSync(path.join(directory, 'src'));
+    fs.writeFileSync(
+      path.join(directory, 'src/value.' + extension),
+      extension === 'mjs' ? 'export default 42;\n' : 'module.exports = 42;\n'
+    );
+    fs.writeFileSync(
+      path.join(directory, 'test/check.test.js'),
+      "require('node:test')('loaded module control', async () => require('node:assert/strict').equal((await import('../src/value." +
+        extension +
+        "')).default, 42));\n"
+    );
+    const scripts = require('../package.json').scripts;
+    fs.writeFileSync(
+      path.join(directory, 'package.json'),
+      JSON.stringify({ scripts: { test: scripts.test, coverage: scripts.coverage } })
+    );
+
+    const output = runNpm(['run', 'coverage'], { cwd: directory, timeout: 30000 });
+
+    assert.ok(output.includes('value.' + extension), output);
+  });
+}
+
+for (const complete of [false, true]) {
+  test(
+    'coverage checks source beneath a .tmp ancestor and excludes only local experiments; complete=' + complete,
+    (t) => {
+      const parent = fixture(t);
+      const directory = path.join(parent, '.tmp', 'checkout');
+      fs.mkdirSync(directory, { recursive: true });
+      for (const folder of ['scripts', 'test'])
+        fs.cpSync(path.join(parent, folder), path.join(directory, folder), { recursive: true });
+      for (const folder of ['src/temp', 'src/nested/.tmp']) {
+        fs.mkdirSync(path.join(directory, folder), { recursive: true });
+        fs.writeFileSync(
+          path.join(directory, folder, 'experiment.js'),
+          'exports.unused = function () { return 3; };\n'
+        );
+      }
+      fs.writeFileSync(
+        path.join(directory, 'src/value.js'),
+        'exports.value = function (flag) { if (flag) { return 1; } else { return 2; } };\n'
+      );
+      fs.writeFileSync(
+        path.join(directory, 'test/check.test.js'),
+        "require('node:test')('source coverage', () => { const value = require('../src/value').value; value(true); " +
+          (complete ? 'value(false);' : '') +
+          " require('../src/temp/experiment'); require('../src/nested/.tmp/experiment'); });\n"
+      );
+      const scripts = require('../package.json').scripts;
+      fs.writeFileSync(
+        path.join(directory, 'package.json'),
+        JSON.stringify({ scripts: { test: scripts.test, coverage: scripts.coverage } })
+      );
+      let status = 0;
+      let output;
+      try {
+        output = runNpm(['run', 'coverage'], { cwd: directory, timeout: 30000 });
+      } catch (error) {
+        if (!Number.isInteger(error.status)) throw error;
+        status = error.status;
+        output = error.message;
+      }
+      assert.match(output, /value\.js/);
+      assert.doesNotMatch(output, /experiment\.js/);
+      assert.equal(status, complete ? 0 : 1, output);
+    }
+  );
 }
 
 for (const marker of ['node_test_context', 'Node_Test_Context']) {

@@ -6,12 +6,12 @@
  * @param options Non-array compilation options. Recognised properties are read once, including inherited properties; unknown properties are ignored.
  * @throws `TypeError` for invalid text or recognised options. Option getter and proxy-trap errors propagate unchanged. Value errors occur when the renderer is called.
  * @returns A reusable renderer that returns a fresh raw-fragment array. Values retain their original identities.
- * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#templatetext-options
+ * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#templatetext-options
  */
 declare function template<Values = unknown>(
   strTemplate: string | null | undefined,
   options: template.FragmentOptions
-): template.FragmentRenderer<Values>;
+): template.CompiledRenderer<template.FragmentRenderer<Values>>;
 /**
  * Creates a reusable renderer that replaces literal placeholders with supplied values.
  * Supply `Values` explicitly to check renderer inputs; template text is not type-parsed.
@@ -20,12 +20,12 @@ declare function template<Values = unknown>(
  * @param options Non-array compilation options. Recognised properties are read once, including inherited properties; unknown properties are ignored.
  * @throws `TypeError` for invalid text or recognised options. Option getter and proxy-trap errors propagate unchanged. Value errors occur when the renderer is called.
  * @returns A reusable renderer that returns a string. Supplied `null` and `undefined` contribute empty text.
- * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#templatetext-options
+ * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#templatetext-options
  */
 declare function template<Values = unknown>(
   strTemplate?: string | null,
   options?: template.StringOptions | null
-): template.StringRenderer<Values>;
+): template.CompiledRenderer<template.StringRenderer<Values>>;
 /**
  * Creates a reusable renderer that replaces literal placeholders with supplied values.
  * Supply `Values` explicitly to check renderer inputs; template text is not type-parsed.
@@ -34,12 +34,12 @@ declare function template<Values = unknown>(
  * @param options Non-array compilation options. Recognised properties are read once, including inherited properties; unknown properties are ignored.
  * @throws `TypeError` for invalid text or recognised options. Option getter and proxy-trap errors propagate unchanged. Value errors occur when the renderer is called.
  * @returns A reusable renderer that returns a string by default or a fresh raw-fragment array when `returnAsFragments` is `true`.
- * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#templatetext-options
+ * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#templatetext-options
  */
 declare function template<Values = unknown>(
   strTemplate: string | null | undefined,
   options: template.Options | null | undefined
-): template.Renderer<Values>;
+): template.CompiledRenderer<template.Renderer<Values>>;
 
 declare namespace template {
   /**
@@ -122,7 +122,7 @@ declare namespace template {
    * @param values The values collection; omission is allowed when `Values` includes `undefined`.
    * @throws A `MissingValueError` for the first absent name under `missing: "throw"`. Getter, proxy-trap and conversion errors propagate unchanged.
    * @returns The rendered string. Supplied `null` and `undefined` contribute empty text. Repeated objects may be converted at each output position; symbols throw `TypeError`.
-   * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#renderervalues
+   * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#renderervalues
    */
   type StringRenderer<Values = unknown> = undefined extends Values
     ? (values?: Values) => string
@@ -134,7 +134,7 @@ declare namespace template {
    * @param values The values collection; omission is allowed when `Values` includes `undefined`.
    * @throws A `MissingValueError` for the first absent name under `missing: "throw"`. Getter and proxy-trap errors propagate unchanged.
    * @returns A fresh array of literal strings and raw values. Supplied values are not converted or copied; object identities are preserved.
-   * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#renderervalues
+   * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#renderervalues
    */
   type FragmentRenderer<Values = unknown> = undefined extends Values
     ? (values?: Values) => unknown[]
@@ -146,11 +146,25 @@ declare namespace template {
    * @param values The values collection; omission is allowed when `Values` includes `undefined`.
    * @throws A `MissingValueError` for the first absent name under `missing: "throw"`. Getter, proxy-trap and conversion errors propagate unchanged.
    * @returns The rendered string by default or a fresh raw-fragment array when compiled with `returnAsFragments: true`. Symbols throw in string mode and remain unchanged in fragment mode.
-   * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#renderervalues
+   * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#renderervalues
    */
   type Renderer<Values = unknown> = undefined extends Values
     ? (values?: Values) => string | unknown[]
     : (values: Values) => string | unknown[];
+
+  /**
+   * Callable renderer with inspection of the names captured during compilation.
+   * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#returned-renderer
+   */
+  type CompiledRenderer<Render = Renderer> = Render & {
+    /** Unique, trimmed names in first-occurrence order. Each read returns a snapshot. */
+    readonly placeholderNames: readonly string[];
+    /**
+     * Returns a fresh array of names absent from the supplied own enumerable properties.
+     * Accepts incomplete samples. It does not read property values, but proxy descriptor traps can run.
+     */
+    readonly missingNames: (values?: unknown) => string[];
+  };
 
   /**
    * One-shot string-rendering arguments. The values argument is required unless `Values` includes `undefined`.
@@ -168,7 +182,7 @@ declare namespace template {
    * @param options Compilation options, including delimiters, `missing` and `returnAsFragments`.
    * @returns A fresh raw-fragment array. Values retain their original identities.
    * @throws `TypeError` for invalid compilation inputs. A `MissingValueError` is raised for the first absent name under `missing: "throw"`. Getter, proxy-trap and conversion errors propagate unchanged.
-   * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#templaterendertext-values-options
+   * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#templaterendertext-values-options
    */
   function render<Values = unknown>(
     strTemplate: string | null | undefined,
@@ -182,7 +196,7 @@ declare namespace template {
    * @param args The values collection followed by optional compilation options. Omission of values is allowed when `Values` includes `undefined`.
    * @returns The rendered string. Supplied `null` and `undefined` contribute empty text.
    * @throws `TypeError` for invalid compilation inputs or a symbol converted to string output. A `MissingValueError` is raised for the first absent name under `missing: "throw"`. Getter, proxy-trap and conversion errors propagate unchanged.
-   * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#templaterendertext-values-options
+   * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#templaterendertext-values-options
    */
   function render<Values = unknown>(strTemplate?: string | null, ...args: OneShotArguments<Values>): string;
   /**
@@ -193,42 +207,13 @@ declare namespace template {
    * @param options Compilation options, including delimiters, `missing` and `returnAsFragments`.
    * @returns The rendered string by default or a fresh raw-fragment array when `returnAsFragments` is `true`.
    * @throws `TypeError` for invalid compilation inputs or a symbol converted to string output. A `MissingValueError` is raised for the first absent name under `missing: "throw"`. Getter, proxy-trap and conversion errors propagate unchanged.
-   * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#templaterendertext-values-options
+   * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#templaterendertext-values-options
    */
   function render<Values = unknown>(
     strTemplate: string | null | undefined,
     values: Values,
     options: Options | null | undefined
   ): string | unknown[];
-
-  /**
-   * Returns the unique placeholder names used by a template.
-   * Names are trimmed and listed once in first-occurrence order, without rendering values.
-   * Only delimiter options are read; rendering-only options and their getters are ignored.
-   * @param strTemplate Template text. Nullish text has no placeholders; other non-string inputs are rejected.
-   * @param options Non-array delimiter options. `startTag` defaults to `"${"` and `endTag` to `"}"`; both must be nonempty strings.
-   * @returns A fresh array of unique, trimmed names in first-occurrence order, or `[]` when there are no complete, nonempty placeholders.
-   * @throws `TypeError` for invalid text or delimiter options. Errors from option getters and proxy traps propagate unchanged.
-   * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#templategetplaceholdernamestext-options
-   */
-  function getPlaceholderNames(strTemplate?: string | null, options?: DelimiterOptions | null): string[];
-
-  /**
-   * Returns the placeholder names missing from the supplied values.
-   * Inspects own enumerable descriptors without invoking ordinary value getters or converting values; proxy descriptor traps can run.
-   * Presence at inspection time does not guarantee that a later render succeeds.
-   * @param strTemplate Template text. Nullish text has no placeholders; other non-string inputs are rejected.
-   * @param values Values to inspect. Nullish inputs, primitives and functions used as the collection count as entirely absent. Own enumerable `null` and `undefined` properties are present.
-   * @param options Non-array delimiter options. Only `startTag` and `endTag` are read; rendering-only options and their getters are ignored.
-   * @returns A fresh array of unique missing names in first-occurrence order, or `[]` when every referenced name is present or there are no placeholders.
-   * @throws `TypeError` for invalid text or delimiter options. Errors from option getters, option proxy traps and value descriptor traps propagate unchanged.
-   * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#templategetmissingplaceholdernamestext-values-options
-   */
-  function getMissingPlaceholderNames(
-    strTemplate?: string | null,
-    values?: unknown,
-    options?: DelimiterOptions | null
-  ): string[];
 }
 
 export = template;

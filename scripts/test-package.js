@@ -23,6 +23,7 @@ function verifyPackage(tarball, { browser = false } = {}) {
     const installed = path.join(temporary, 'node_modules', metadata.name);
     const pkg = JSON.parse(fs.readFileSync(path.join(installed, 'package.json'), 'utf8'));
     require('./package-contract')(installed, root);
+    require('./lib/check-library-readme.cjs').checkPackage(installed);
     require('./artifact-contract')(installed);
     require('./documentation-contract')(
       fs.readFileSync(path.join(installed, 'README.md'), 'utf8'),
@@ -42,8 +43,22 @@ function verifyPackage(tarball, { browser = false } = {}) {
       stdio: 'inherit',
       timeout: 60000
     });
+    for (const field of ['get', 'enumerable']) {
+      run(runtime, [path.join(root, 'test/consumer/inherited-descriptor.js'), installed, field], {
+        cwd: temporary,
+        stdio: 'inherit',
+        timeout: 30000
+      });
+    }
+    fs.copyFileSync(path.join(root, 'test/consumer/subpaths.js'), path.join(temporary, 'subpaths.js'));
+    run(runtime, [path.join(temporary, 'subpaths.js')], { cwd: temporary, stdio: 'inherit', timeout: 30000 });
     fs.copyFileSync(path.join(root, 'test/consumer/module.mjs'), path.join(temporary, 'consumer.mjs'));
     run(esmRuntime, [path.join(temporary, 'consumer.mjs')], { cwd: temporary, stdio: 'inherit', timeout: 30000 });
+    run(process.execPath, [path.join(root, 'scripts/test-types.js'), '--package', installed], {
+      cwd: root,
+      stdio: 'inherit',
+      timeout: 120000
+    });
     // Compile against installed declarations, then execute the emitted imports.
     for (const [input, output, options, executable] of [
       [
@@ -104,8 +119,8 @@ function verifyPackage(tarball, { browser = false } = {}) {
       run(process.env.PYTHON || 'python', [path.join(root, 'scripts/test-browser.py')], {
         cwd: root,
         stdio: 'inherit',
-        timeout: 120000,
-        env: { ...process.env, TEMPLATE_PACKAGE_ROOT: installed }
+        timeout: 180000,
+        env: { ...process.env, TEMPLATE_PACKAGE_ROOT: installed, TEMPLATE_NODE: process.execPath }
       });
     assert.equal(describeTarball(candidate.tarball).sha256, candidate.sha256, 'Tarball changed during consumer checks');
     console.log('Verified installed ' + pkg.name + '@' + pkg.version + '\nSHA-256: ' + candidate.sha256);

@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { createRequire } = require('node:module');
 const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
@@ -10,11 +11,15 @@ const docsRoot = process.env.TEMPLATE_DOCS_ROOT
   ? path.resolve(process.env.TEMPLATE_DOCS_ROOT)
   : path.resolve(__dirname, '..');
 const template = require(path.join(docsRoot, 'index.js'));
+const packageFile = path.join(docsRoot, 'package.json');
+const hasRenderSubpath = require(packageFile).exports?.['./render'];
+const requireFromPackage = createRequire(packageFile);
 
 function checkedExample(code) {
   code = code
-    .replace(/import template from "go-template-fn";/g, 'const template = __template;')
-    .replace(/import \{([^}]+)\} from "go-template-fn";/g, 'const {$1} = __template;');
+    .replace(/import ([A-Za-z_$][\w$]*) from "go-template-fn";/g, 'const $1 = __template;')
+    .replace(/import \{([^}]+)\} from "go-template-fn";/g, 'const {$1} = __template;')
+    .replace(/import render from "go-template-fn\/render";/g, 'const render = require("go-template-fn/render");');
   const source = ts.createSourceFile('readme.js', code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const statements = [];
   function visit(node) {
@@ -72,6 +77,10 @@ function checkedExample(code) {
         }
       },
       require(name) {
+        // The source checkout has no subpath export. Installed examples resolve the actual package entry.
+        if (name === 'go-template-fn/render') {
+          return hasRenderSubpath ? requireFromPackage(name) : template.render;
+        }
         assert.equal(name, 'go-template-fn');
         return template;
       },
@@ -111,7 +120,7 @@ test('README example assertions reject incorrect values and missing or wrong exc
   assert.throws(() => checkedExample('template("Hello"); // => throws TypeError'), /Missing expected exception/);
   assert.throws(() => checkedExample('template(42); // => throws RangeError'), /Expected values/);
   assert.equal(checkedExample('template(42); // => throws TypeError'), 1);
-  assert.equal(checkedExample('const result = template("${name}")({name: "Michael"});\n// => "Michael"'), 1);
+  assert.equal(checkedExample('const result = template("${name}")({name: "Guest"});\n// => "Guest"'), 1);
 });
 
 const sourceText = fs.readFileSync(path.join(docsRoot, 'src/template.js'), 'utf8');

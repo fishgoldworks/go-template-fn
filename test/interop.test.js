@@ -7,8 +7,8 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 function assertApi(template) {
   assert.equal(template.render('${x}', { x: 'X' }), 'X');
-  assert.deepEqual(Array.from(template.getPlaceholderNames('${x}${y}${x}')), ['x', 'y']);
-  assert.deepEqual(Array.from(template.getMissingPlaceholderNames('${x}${y}', { x: undefined })), ['y']);
+  assert.deepEqual(Array.from(template('${x}${y}${x}').placeholderNames), ['x', 'y']);
+  assert.deepEqual(Array.from(template('${x}${y}').missingNames({ x: undefined })), ['y']);
   assert.equal(template('${ x }', { missing: 'preserve' })({}), '${ x }');
   assert.throws(
     () => template('${x}', { missing: 'throw' })({}),
@@ -22,7 +22,7 @@ it('supports native ESM default import of the package entry', async function () 
   assertApi(template);
 });
 for (const file of ['go-template-fn.js', 'go-template-fn.min.js']) {
-  const source = fs.readFileSync(path.join(__dirname, '../dist', file), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../package/dist', file), 'utf8');
   it(file + ' supports AMD', function () {
     let result;
     function define(dependencies, factory) {

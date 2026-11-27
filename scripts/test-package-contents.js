@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const checkPackageContents = require('./package-contract');
-const { root, metadata } = require('./release-tools');
+const { root, packageRoot, consumerManifest } = require('./package-layout');
+const metadata = consumerManifest();
 
 // Exercise the real content contract with isolated filesystem payloads. These
 // packing-safe tests do not invoke npm, install dependencies or create tarballs.
@@ -15,7 +16,7 @@ function payload(t) {
   for (const file of ['package.json', ...metadata.files]) {
     const destination = path.join(directory, file);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
-    fs.copyFileSync(path.join(root, file), destination);
+    fs.copyFileSync(path.join(packageRoot, file), destination);
   }
   return directory;
 }
@@ -110,20 +111,18 @@ for (const hook of ['preinstall', 'install', 'postinstall']) {
     const directory = payload(t);
     const manifest = path.join(directory, 'package.json');
     const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-    pkg.scripts[hook] = 'node -e "process.exit(17)"';
+    pkg.scripts = { [hook]: 'node -e "process.exit(17)"' };
     fs.writeFileSync(manifest, JSON.stringify(pkg));
     assert.throws(() => checkPackageContents(directory, root), /Packed metadata differs: scripts/);
   });
 }
 
-for (const change of ['changed', 'removed', 'all removed']) {
-  test('package content contract rejects ' + change + ' lifecycle scripts', (t) => {
+for (const hook of ['prepack', 'prepublishOnly']) {
+  test('package content contract rejects leaked development ' + hook, (t) => {
     const directory = payload(t);
     const manifest = path.join(directory, 'package.json');
     const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-    if (change === 'changed') pkg.scripts.prepack = 'node -e "process.exit(17)"';
-    else if (change === 'removed') delete pkg.scripts.prepack;
-    else delete pkg.scripts;
+    pkg.scripts = { [hook]: 'node scripts/root-package-guard.js' };
     fs.writeFileSync(manifest, JSON.stringify(pkg));
     assert.throws(() => checkPackageContents(directory, root), /Packed metadata differs: scripts/);
   });

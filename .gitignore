@@ -2,6 +2,7 @@
 node_modules/
 
 # Generated distributions and documentation
+/package/
 /artifacts/
 /docs/api/
 
@@ -9,6 +10,7 @@ node_modules/
 .tmp/
 /.build-*/
 __pycache__/
+temp/
 
 # Coverage and local test results
 /coverage/

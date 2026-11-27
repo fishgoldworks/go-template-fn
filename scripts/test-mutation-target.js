@@ -6,6 +6,7 @@ test('mutation targets survive whitespace, comments and quote formatting', () =>
   assert.equal(replace("const value = 'x';\n", 'value="x"', 'value = 2', 'value'), 'const value = 2;\n');
   assert.equal(replace('a /* explanation */ + b', 'a+b', 'a - b', 'sum'), 'a - b');
 });
+
 test('missing and ambiguous mutation targets fail instead of silently weakening controls', () => {
   assert.throws(() => replace('a + b', 'a-b', '0', 'missing'), /one exact/);
   assert.throws(() => replace('a + b; a + b', 'a+b', '0', 'duplicate'), /one exact/);

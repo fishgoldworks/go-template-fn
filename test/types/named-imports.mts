@@ -1,4 +1,4 @@
-import template, { render, getPlaceholderNames, getMissingPlaceholderNames } from 'go-template-fn';
+import template, { render } from 'go-template-fn';
 
 function check(value: unknown, expected: unknown) {
   if (JSON.stringify(value) !== JSON.stringify(expected)) throw new Error('Emitted TypeScript consumer failed');
@@ -6,14 +6,13 @@ function check(value: unknown, expected: unknown) {
 const greet = template<{ name: string }>('Hello ${name}', { missing: 'throw' });
 const greeting: string = greet({ name: 'Michael' });
 const fragments: unknown[] = render<{ count: number }>('Count ${count}', { count: 7 }, { returnAsFragments: true });
-const names: string[] = getPlaceholderNames('${x}/${y}/${x}');
-const missing: string[] = getMissingPlaceholderNames('${x}/${y}', { x: undefined });
+const names: readonly string[] = template('${x}/${y}/${x}').placeholderNames;
+const missing: string[] = template('${x}/${y}').missingNames({ x: undefined });
 check(greeting, 'Hello Michael');
 check(fragments, ['Count ', 7]);
 check(names, ['x', 'y']);
 check(missing, ['y']);
-if (render !== template.render || getPlaceholderNames !== template.getPlaceholderNames)
-  throw new Error('Export identity changed');
+if (render !== template.render) throw new Error('Export identity changed');
 
 // Typecheck mistakes without deliberately executing invalid calls.
 if (false) {
@@ -24,7 +23,7 @@ if (false) {
   // @ts-expect-error Misspelling is not an acceptable payload.
   render<{ name: string }>('${name}', { nmae: 'Michael' });
 }
-console.log('Emitted NodeNext TypeScript consumer passed');
+console.log('Emitted TypeScript named-import consumer passed');
 
 // GTF-001: compile generic callback consumers, then check their emitted results.
 function renderRows<Values>(text: string, rows: readonly Values[]): string[] {

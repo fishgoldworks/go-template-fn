@@ -9,21 +9,15 @@ const metadata = require('../package.json');
 // Exercise the maintained aggregate through npm; substitute costly leaf checks only.
 for (const failAt of ['lint', 'format:check', undefined]) {
   test(
-    'packing-safe verification ' + (failAt ? 'stops on ' + failAt + ' failure' : 'checks types at runtime once'),
+    'packing-safe verification ' + (failAt ? 'stops on ' + failAt + ' failure' : 'runs the type consumer gate once'),
     (t) => {
       const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'template-quality-workflow-'));
       t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
       const scripts = { ...metadata.scripts };
       for (const name of Object.keys(scripts)) {
-        if (name === 'verify:checks' || name === 'test:types') continue;
+        if (name === 'verify:checks') continue;
         scripts[name] = 'node leaf.cjs ' + name;
       }
-      // Keep compiler/runtime composition from the real manifest, replacing only compiler execution.
-      scripts['test:types'] = scripts['test:types'].replace(/tsc -p [^ &]+/g, 'node leaf.cjs compiler');
-      scripts['test:types'] = scripts['test:types'].replace(
-        'node scripts/test-types-runtime.js',
-        'node leaf.cjs test:types:runtime'
-      );
       fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ scripts }));
       fs.writeFileSync(
         path.join(directory, 'leaf.cjs'),
@@ -49,7 +43,7 @@ for (const failAt of ['lint', 'format:check', undefined]) {
       } else {
         assert.equal(status, 0, output);
         assert.deepEqual(calls.slice(0, 2), ['lint', 'format:check']);
-        assert.equal(calls.filter((step) => step === 'test:types:runtime').length, 1);
+        assert.equal(calls.filter((step) => step === 'test:types').length, 1);
         assert.equal(
           calls.some((step) => /pack|verify/.test(step)),
           false,

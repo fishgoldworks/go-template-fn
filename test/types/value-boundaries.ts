@@ -23,7 +23,10 @@ type OneShotRequired = Assert<
   Equal<template.OneShotArguments<Row>, [values: Row, options?: template.StringOptions | null | undefined]>
 >;
 type OneShotOptional = Assert<
-  Equal<template.OneShotArguments<Row | undefined>, [values?: Row, options?: template.StringOptions | null | undefined]>
+  Equal<
+    template.OneShotArguments<Row | undefined>,
+    [values?: Row | undefined, options?: template.StringOptions | null | undefined]
+  >
 >;
 
 const never = template<never>('constant');

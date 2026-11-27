@@ -2,6 +2,7 @@
 node_modules/
 
 # Generated distributions and documentation
+/package/
 /README.md
 /artifacts/
 /dist/
@@ -12,6 +13,7 @@ node_modules/
 .tmp/
 /.build-*/
 __pycache__/
+temp/
 
 # Coverage and local test results
 /coverage/
@@ -20,7 +22,6 @@ __pycache__/
 /package-lock.json
 
 # Historical records and third-party material
-/reviews/
 /CHANGELOG.md
 /LICENSE.md
 /benchmarks/fixtures/LICENSE.md

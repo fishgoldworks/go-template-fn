@@ -13,11 +13,9 @@ export default [
       'es/**',
       'coverage/**',
       'artifacts/**',
-      // Archived review evidence retains the exact content of its recorded checkpoint.
-      'reviews/**',
       'vendor/**',
-      '.tmp/**',
-      '.yarn/**',
+      '**/.tmp/**',
+      '**/temp/**',
       'nbproject/**',
       '.build-*/**',
       '.package-*/**',

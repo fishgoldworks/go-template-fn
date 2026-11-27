@@ -30,39 +30,57 @@ var DEFAULT_OPTIONS = {
  * @returns {Function} A reusable `renderer(values?)` that returns a string by default or a fresh raw-fragment array when `returnAsFragments` is `true`. Compilation does not read any values.
  * @throws {TypeError} If text, options or recognised option values are invalid.
  * Errors from option getters and proxy traps propagate unchanged. Missing-value and value-conversion errors occur when the renderer is called.
+ * Inspect the compiled names through `renderer.placeholderNames` and `renderer.missingNames(values)`.
  * @see Renderer
  * @example
  * const greet = template("Hello, ${name}");
- * greet({ name: "John" });           // => "Hello, John"
+ * greet({ name: "Guest" });           // => "Hello, Guest"
  * @example <caption>Custom tags</caption>
  * const greet = template("Hello, <%name%>", {
  *   startTag: "<%", endTag: "%>"
  * });
- * greet({ name: "John" });           // => "Hello, John"
+ * greet({ name: "Guest" });           // => "Hello, Guest"
  * @example <caption>Raw fragments</caption>
  * const greet = template("Hello, ${name}! You've turned ${age} today.", {
  *   returnAsFragments: true
  * });
- * greet({ name: "John", age: 20 });  // => ["Hello, ", "John", "! You've turned ", 20, " today."]
+ * greet({ name: "Guest", age: 20 });  // => ["Hello, ", "Guest", "! You've turned ", 20, " today."]
+ * @example <caption>List the distinct names in template order</caption>
+ * const greet = template("Hello, ${name}. Order ${id} belongs to ${name}.");
+ * greet.placeholderNames;         // => ["name", "id"]
+ * @example <caption>Check incomplete values before rendering</caption>
+ * const greet = template("Hello, ${name}. Order ${id}.");
+ * greet.missingNames({ name: "Visitor" }); // => ["id"]
  * @since 1.0.0
- * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#templatetext-options
+ * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#templatetext-options
  */
 function template(strTemplate, options) {
-  var config = readOptions(strTemplate, options, true);
-  var startTag = config.startTag;
-  var endTag = config.endTag;
-  var returnAsFragments = config.returnAsFragments;
-  var missing = config.missing;
-  var start = strTemplate == null ? -1 : strTemplate.indexOf(startTag);
+  return compileTemplate(strTemplate, options, true);
+}
+
+function compileTemplate(strTemplate, options, withInspection) {
+  var config = readOptions(strTemplate, options);
+  var start = strTemplate == null ? -1 : strTemplate.indexOf(config.startTag);
+  var parsed, renderer;
+
   if (start === -1) {
-    if (returnAsFragments) return createConstantFragments(strTemplate == null ? [] : [strTemplate]);
-    return createConstantString(strTemplate == null ? '' : strTemplate);
+    renderer = config.returnAsFragments
+      ? createConstantFragments(strTemplate == null ? [] : [strTemplate])
+      : createConstantString(strTemplate == null ? '' : strTemplate);
+  } else {
+    parsed = parseTemplate(strTemplate, config.startTag, config.endTag, start, config.missing === 'preserve');
+    renderer = selectRenderer(parsed, config);
   }
 
-  var parsed = parseTemplate(strTemplate, startTag, endTag, start, missing === 'preserve');
+  return withInspection ? attachInspection(renderer, parsed && parsed.entries) : renderer;
+}
+
+function selectRenderer(parsed, config) {
   var parts = parsed.parts;
   var entries = parsed.entries;
   var placeholderCount = parsed.placeholderCount;
+  var returnAsFragments = config.returnAsFragments;
+  var missing = config.missing;
 
   if (entries.length === 0) {
     return returnAsFragments ? createConstantFragments(parts) : createConstantString(parts.join(''));
@@ -105,15 +123,13 @@ function template(strTemplate, options) {
  * @throws {TypeError} If a symbol is converted to string output. Referenced getter, proxy-trap and conversion errors propagate unchanged.
  * @example
  * const greet = template("Hello ${name}!");
- * greet({ name: "Michael" });    // => "Hello Michael!"
+ * greet({ name: "Guest" });    // => "Hello Guest!"
  * greet();                       // => "Hello !"
- * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#renderervalues
+ * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#renderervalues
  */
 
-function parseTemplate(strTemplate, startTag, endTag, start, preserveMarkers, namesOnly) {
-  // Inspection collects unique names without retaining literals or occurrence positions.
-  // The delimiter search, trimming and consumed-input cursor stay shared with rendering.
-  var parts = namesOnly ? null : [];
+function parseTemplate(strTemplate, startTag, endTag, start, preserveMarkers) {
+  var parts = [];
   var entries = [];
   // A null prototype makes every string, including __proto__, a data key.
   var positionsByName = Object.create(null);
@@ -125,39 +141,31 @@ function parseTemplate(strTemplate, startTag, endTag, start, preserveMarkers, na
     end = strTemplate.indexOf(endTag, start + startTag.length);
     if (end === -1) break;
 
-    if (!namesOnly && start > offset) parts.push(strTemplate.substring(offset, start));
+    if (start > offset) parts.push(strTemplate.substring(offset, start));
     name = strTemplate.substring(start + startTag.length, end).trim();
     if (name.length > 0) {
-      if (namesOnly) {
-        if (positionsByName[name] === undefined) {
-          positionsByName[name] = true;
-          entries.push(name);
-        }
-      } else {
-        positions = positionsByName[name];
-        if (positions === undefined) {
-          positions = positionsByName[name] = [];
-          entries.push({ name: name, positions: positions });
-        }
-        positions.push(parts.length);
-        parts.push(preserveMarkers ? strTemplate.substring(start, end + endTag.length) : null);
-        placeholderCount++;
+      positions = positionsByName[name];
+      if (positions === undefined) {
+        positions = positionsByName[name] = [];
+        entries.push({ name: name, positions: positions });
       }
+      positions.push(parts.length);
+      parts.push(preserveMarkers ? strTemplate.substring(start, end + endTag.length) : null);
+      placeholderCount++;
     }
     offset = end + endTag.length;
     start = strTemplate.indexOf(startTag, offset);
   }
 
   // Only the consumed-input cursor owns the tail, even after an unmatched tag.
-  if (!namesOnly && offset < strTemplate.length) {
+  if (offset < strTemplate.length) {
     parts.push(strTemplate.substring(offset));
   }
 
-  return namesOnly ? entries : { parts: parts, entries: entries, placeholderCount: placeholderCount };
+  return { parts: parts, entries: entries, placeholderCount: placeholderCount };
 }
 
-// Inspectors read delimiters only; output-option getters are deliberately untouched.
-function readOptions(strTemplate, options, rendering) {
+function readOptions(strTemplate, options) {
   if (strTemplate !== null && strTemplate !== undefined && typeof strTemplate !== 'string') {
     throw new TypeError('template: strTemplate must be a string, null, or undefined');
   }
@@ -178,12 +186,10 @@ function readOptions(strTemplate, options, rendering) {
   if (option !== undefined) startTag = option;
   option = options.endTag;
   if (option !== undefined) endTag = option;
-  if (rendering) {
-    option = options.returnAsFragments;
-    if (option !== undefined) returnAsFragments = option;
-    option = options.missing;
-    if (option !== undefined) missing = option;
-  }
+  option = options.returnAsFragments;
+  if (option !== undefined) returnAsFragments = option;
+  option = options.missing;
+  if (option !== undefined) missing = option;
   if (typeof startTag !== 'string' || startTag.length === 0) {
     throw new TypeError('template: startTag must be a nonempty string');
   }
@@ -358,8 +364,8 @@ function missingValueError(name) {
 
 /**
  * Renders a template once using supplied values.
- * Performs `template(strTemplate, options)(values)`. Each call compiles the text again;
- * there is no implicit cache. The named import `render` is the same function.
+ * Compiles and renders on each call. There is no implicit cache.
+ * The named import `render` is the same function.
  * @param {string|null|undefined} [strTemplate] Template text. Nullish text produces empty output; other non-string inputs are rejected.
  * @param {*} [values] Own enumerable values. Nullish inputs, primitives and functions used as the collection count as absent; referenced getters can run.
  * @param {Object|null} [options] The compilation options accepted by `template()`, including delimiters, `missing` and `returnAsFragments`.
@@ -368,65 +374,51 @@ function missingValueError(name) {
  * @throws {Error} A `MissingValueError` for the first absent name under `missing: "throw"`. Option, getter, proxy-trap and conversion errors propagate unchanged.
  * @example
  * const text = "Hello ${name}";
- * const values = { name: "Michael" };
- * template.render(text, values);   // => "Hello Michael"
- * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#templaterendertext-values-options
+ * const values = { name: "Guest" };
+ * template.render(text, values);   // => "Hello Guest"
+ * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#templaterendertext-values-options
  */
 function render(strTemplate, values, options) {
-  return template(strTemplate, options)(values);
+  return compileTemplate(strTemplate, options, false)(values);
 }
 
-/**
- * Returns the unique placeholder names used by a template.
- * Names are trimmed and listed once in first-occurrence order, without rendering values.
- * Empty markers are ignored and unfinished markers remain literal.
- * Only delimiter options are read; rendering-only options and their getters are ignored.
- * @param {string|null|undefined} [strTemplate] Template text. Nullish text has no placeholders; other non-string inputs are rejected.
- * @param {Object|null} [options] Non-array delimiter options. `startTag` defaults to `"${"` and `endTag` to `"}"`; both must be nonempty strings.
- * @returns {string[]} A fresh array of unique, trimmed names in first-occurrence order, or `[]` when there are no complete, nonempty placeholders.
- * @throws {TypeError} If text or delimiter options are invalid. Errors from option getters and proxy traps propagate unchanged.
- * @example
- * const text = "${ name } / ${name} / ${orderId}";
- * template.getPlaceholderNames(text);  // => ["name", "orderId"]
- * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#templategetplaceholdernamestext-options
- */
-function getPlaceholderNames(strTemplate, options) {
-  var config = readOptions(strTemplate, options, false);
-  var start = strTemplate == null ? -1 : strTemplate.indexOf(config.startTag);
-  if (start === -1) return [];
-  return parseTemplate(strTemplate, config.startTag, config.endTag, start, false, true);
-}
-
-/**
- * Returns the placeholder names missing from the supplied values.
- * A name is present only for an own enumerable property, even when its value is `null`
- * or `undefined`. Inspects descriptors without invoking ordinary value getters or
- * converting values; proxy descriptor traps can run. Presence at inspection time does
- * not guarantee that a later render succeeds. No inputs are mutated.
- * @param {string|null|undefined} [strTemplate] Template text. Nullish text has no placeholders; other non-string inputs are rejected.
- * @param {*} [values] Values to inspect. Nullish inputs, primitives and functions used as the collection count as entirely absent.
- * @param {Object|null} [options] Non-array delimiter options. `startTag` defaults to `"${"` and `endTag` to `"}"`. Rendering-only options and their getters are ignored.
- * @returns {string[]} A fresh array of unique missing names in first-occurrence order, or `[]` when every referenced name is present or there are no placeholders.
- * @throws {TypeError} If text or delimiter options are invalid. Errors from option getters, option proxy traps and value descriptor traps propagate unchanged.
- * @example
- * const text = "${name} / ${orderId}";
- * const values = { name: "Michael" };
- * template.getMissingPlaceholderNames(text, values);   // => ["orderId"]
- * @see https://github.com/koyote130708/go-template-fn/blob/master/docs/API.md#templategetmissingplaceholdernamestext-values-options
- */
-function getMissingPlaceholderNames(strTemplate, values, options) {
-  var names = getPlaceholderNames(strTemplate, options);
-  if (values == null || typeof values !== 'object') return names;
-  var missing = [];
-  for (var i = 0; i < names.length; i++) {
-    if (!propertyIsEnumerable.call(values, names[i])) missing.push(names[i]);
+// Keep only the names so a specialised renderer does not retain parser position arrays.
+function attachInspection(renderer, entries) {
+  var names = [];
+  if (entries) {
+    for (var i = 0; i < entries.length; i++) names.push(entries[i].name);
   }
-  return missing;
+
+  var namesDescriptor = Object.create(null);
+  namesDescriptor.get = function () {
+    return names.slice();
+  };
+  Object.defineProperty(renderer, 'placeholderNames', namesDescriptor);
+
+  var missingDescriptor = Object.create(null);
+  missingDescriptor.value = function missingNames(values) {
+    if (values == null || typeof values !== 'object') return names.slice();
+
+    var missing = [];
+    for (var i = 0; i < names.length; i++) {
+      if (!propertyIsEnumerable.call(values, names[i])) missing.push(names[i]);
+    }
+    return missing;
+  };
+  Object.defineProperty(renderer, 'missingNames', missingDescriptor);
+
+  return renderer;
 }
 
-// Explicit CommonJS assignments also expose statically detectable named Node ESM exports.
-// Keep the callable default export and helper identities unchanged.
+// Callable CommonJS subpaths also support named imports emitted by older compilers.
+render.render = render;
+
+// Package entry points capture the original helpers even if callers replace attached properties.
+// A prototype-free descriptor cannot inherit accessor or attribute fields.
+var helperDescriptor = Object.create(null);
+helperDescriptor.value = { render: render };
+Object.defineProperty(template, '_helpers', helperDescriptor);
+
+// Explicit assignments preserve named imports of the legacy CommonJS files.
 module.exports = template;
 module.exports.render = render;
-module.exports.getPlaceholderNames = getPlaceholderNames;
-module.exports.getMissingPlaceholderNames = getMissingPlaceholderNames;

@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const checkReadme = require('./lib/check-library-readme.cjs');
 
 // Apply documentation operations to prose, not the template data in fenced examples.
 // This shares the existing top-level backtick/tilde fence rules; it is not a general
@@ -54,6 +55,7 @@ function headings(text) {
   return entries;
 }
 module.exports = function checkDocumentation(readme, reference, root) {
+  checkReadme(readme, 'README.md');
   const documents = {
     'README.md': mapProse(
       readme.replace(/\r\n/g, '\n'),

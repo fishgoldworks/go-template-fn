@@ -1,12 +1,9 @@
 import './native-capabilities-setup.cjs';
-import template, { render, getPlaceholderNames, getMissingPlaceholderNames } from 'go-template-fn';
+import template, { render } from 'go-template-fn';
+import renderSubpath, { render as namedRender } from 'go-template-fn/render';
 try {
-  if (
-    render !== template.render ||
-    getPlaceholderNames !== template.getPlaceholderNames ||
-    getMissingPlaceholderNames !== template.getMissingPlaceholderNames
-  )
-    throw Error('Named helper identity changed');
+  if (renderSubpath !== render || namedRender !== render || render !== template.render)
+    throw Error('Render import identity changed');
   global.templateCapabilityContract.verify(template, global.templateCapabilityFixture);
 } finally {
   global.templateCapabilityFixture.restore();

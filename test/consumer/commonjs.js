@@ -7,6 +7,11 @@ var fs = require('fs');
 var installed = path.resolve(process.argv[2]);
 var reference = require('../helpers/reference');
 var entries = [require(installed), require(path.join(installed, 'src/template.js'))];
+Object.keys(entries[0]).forEach(function (name) {
+  var helper = require(path.join(installed, name));
+  assert.strictEqual(helper, entries[0][name]);
+  assert.strictEqual(helper[name], helper);
+});
 ['go-template-fn.js', 'go-template-fn.min.js'].forEach(function (file) {
   entries.push(require(path.join(installed, 'dist', file)));
   var scope = {};
@@ -17,8 +22,8 @@ entries.forEach(function (template) {
   assert.strictEqual(template()(), '');
   assert.strictEqual(template('Hello ${name}')({ name: 'Ada' }), 'Hello Ada');
   assert.strictEqual(template.render('${x}/${x}', { x: 'X' }), 'X/X');
-  assert.deepStrictEqual(Array.from(template.getPlaceholderNames('${x}/${y}/${x}')), ['x', 'y']);
-  assert.deepStrictEqual(Array.from(template.getMissingPlaceholderNames('${x}/${y}', { x: undefined })), ['y']);
+  assert.deepStrictEqual(Array.from(template('${x}/${y}/${x}').placeholderNames), ['x', 'y']);
+  assert.deepStrictEqual(Array.from(template('${x}/${y}').missingNames({ x: undefined })), ['y']);
   assert.strictEqual(template('${ x }', { missing: 'preserve' })({}), '${ x }');
   assert.throws(
     function () {

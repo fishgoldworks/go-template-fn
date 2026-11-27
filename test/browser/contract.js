@@ -36,10 +36,10 @@
       return template.render(text, {}, options);
     },
     names: function (text, options) {
-      return template.getPlaceholderNames(text, options);
+      return template(text, options).placeholderNames;
     },
     missingNames: function (text, options) {
-      return template.getMissingPlaceholderNames(text, {}, options);
+      return template(text, options).missingNames({});
     }
   };
   Object.keys(calls).forEach(function (name) {
@@ -97,17 +97,12 @@
       });
     });
   });
-  ['names', 'missingNames'].forEach(function (name) {
-    test(name + ' still ignores output-only document.all option values', function () {
-      equal(calls[name]('${x}', { returnAsFragments: all, missing: all }), ['x']);
-    });
-  });
   [undefined, null, ''].forEach(function (text, i) {
     test('actual nullish/empty text stays valid ' + i, function () {
       equal(template(text)(), '');
       equal(template.render(text), '');
-      equal(template.getPlaceholderNames(text), []);
-      equal(template.getMissingPlaceholderNames(text), []);
+      equal(template(text).placeholderNames, []);
+      equal(template(text).missingNames(), []);
     });
   });
   ['empty', 'preserve', 'throw'].forEach(function (missing) {
@@ -138,7 +133,7 @@
   test('inspection never invokes ordinary value getters', function () {
     var n = 0;
     equal(
-      template.getMissingPlaceholderNames('${x}${y}', {
+      template('${x}${y}').missingNames({
         get x() {
           n++;
           throw new Error('must not run');
@@ -199,10 +194,10 @@
         return !Object.prototype.propertyIsEnumerable.call(values, name);
       });
       test('generated names ' + index, function () {
-        equal(template.getPlaceholderNames(text), distinct);
+        equal(template(text).placeholderNames, distinct);
       });
       test('generated absent names ' + index, function () {
-        equal(template.getMissingPlaceholderNames(text, values), absent);
+        equal(template(text).missingNames(values), absent);
       });
       ['empty', 'preserve', 'throw'].forEach(function (missing) {
         test('generated rendering ' + index + ':' + missing, function () {

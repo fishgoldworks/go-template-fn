@@ -64,19 +64,31 @@ template('${name}', { missing: 'strict' });
 template('${name}', { missing: true });
 // @ts-expect-error Null is not a missing policy.
 template('${name}', { missing: null });
-const names: string[] = template.getPlaceholderNames('${name} ${name}');
-const customNames: string[] = template.getPlaceholderNames('[name]', { startTag: '[', endTag: ']' });
-const absent: string[] = template.getMissingPlaceholderNames('${name}', {});
-const nullNames: string[] = template.getPlaceholderNames(null, null);
-const noNames: string[] = template.getPlaceholderNames();
-const noMissing: string[] = template.getMissingPlaceholderNames();
+const names: readonly string[] = template('${name} ${name}').placeholderNames;
+const customNames: readonly string[] = template('[name]', { startTag: '[', endTag: ']' }).placeholderNames;
+const absent: string[] = template('${name}').missingNames({});
+const nullNames: readonly string[] = template(null, null).placeholderNames;
+const noNames: readonly string[] = template().placeholderNames;
+const noMissing: string[] = template().missingNames();
 // A compiler options variable is structurally compatible with delimiter options.
-const fromOptions: string[] = template.getPlaceholderNames('${x}', dynamicOptions);
-const inspector: typeof template.getMissingPlaceholderNames = template.getMissingPlaceholderNames;
+const fromOptions: readonly string[] = template('${x}', dynamicOptions).placeholderNames;
+const compiled = template<Values>('[name]/[id]', { startTag: '[', endTag: ']' });
+const inspector = compiled.missingNames;
+inspector({ id: 7 });
+const plain: template.StringRenderer<Values> = (value) => value.name;
+// @ts-expect-error A plain wrapper need not carry inspection metadata.
+const invalidCompiled: typeof compiled = plain;
+void invalidCompiled;
+// @ts-expect-error A renderer still requires the complete typed payload.
+compiled({});
+// @ts-expect-error The property is read-only.
+compiled.placeholderNames = [];
+// @ts-expect-error The list is read-only.
+compiled.placeholderNames.push('outside');
 // @ts-expect-error Inspection requires a string template.
-template.getPlaceholderNames(42);
+void template(42).placeholderNames;
 // @ts-expect-error Delimiters must be strings.
-template.getMissingPlaceholderNames('${x}', {}, { startTag: 42 });
+void template('${x}', { startTag: 42 }).missingNames({});
 const policy: template.MissingPolicy = 'preserve';
 const delimiters: template.DelimiterOptions = { startTag: '[', endTag: ']' };
 function report(error: template.MissingValueError): string {

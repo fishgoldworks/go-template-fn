@@ -16,9 +16,9 @@ module.exports = function entries() {
   return [
     ['source', require('../../src/template')],
     ['package entry', require('../..')],
-    ['CommonJS bundle', require('../../dist/go-template-fn.js')],
-    ['CommonJS minified bundle', require('../../dist/go-template-fn.min.js')],
-    ['browser global', browser('dist/go-template-fn.js')],
-    ['minified browser global', browser('dist/go-template-fn.min.js')]
+    ['CommonJS bundle', require('../../package/dist/go-template-fn.js')],
+    ['CommonJS minified bundle', require('../../package/dist/go-template-fn.min.js')],
+    ['browser global', browser('package/dist/go-template-fn.js')],
+    ['minified browser global', browser('package/dist/go-template-fn.min.js')]
   ];
 };

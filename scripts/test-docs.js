@@ -17,9 +17,11 @@ test('renders metadata and heading links without changing authored examples', ()
   assert.ok(output.includes('## not a heading\nconsole.log(123);'));
   assert.ok(!output.includes('[not a heading]'));
 });
+
 test('rejects unresolved template metadata', () => {
   assert.throws(() => render('{{UNKNOWN}}', pkg), /Unknown documentation token/);
 });
+
 test('generation is repeatable and check rejects drift without writing', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-command-'));
   try {
@@ -28,13 +30,18 @@ test('generation is repeatable and check rejects drift without writing', () => {
       path.join(root, 'scripts/API.template.md'),
       '# Fixture API\n{{VERSION}}\n## Contents\n{{TOC}}\n## API summary\n| API | Description | Returns |\n| --- | --- | --- |\n| [`run()`](#run) | Execute. | A value |\n\n### `run()`\nA result.\n'
     );
-    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(pkg));
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ ...pkg, private: true }));
     fs.writeFileSync(
       path.join(root, 'scripts/README.template.md'),
-      '# Fixture\n{{VERSION}}\n{{TOC}}\n## Usage\ntext\n## API summary\n{{API_SUMMARY}}\n'
+      '# Fixture\n{{VERSION}} {{NODE_ENGINE}}\n{{TOC}}\n## Usage\ntext\n## API summary\n{{API_SUMMARY}}\n'
     );
     generate({ root });
     const before = fs.readFileSync(path.join(root, 'README.md'));
+    assert.ok(before.toString().includes('2.3.4 >=8.0.0'), 'Consumer docs use the published runtime requirement.');
+    assert.ok(
+      !before.toString().includes('>=18'),
+      'Private contributor requirements must not leak into consumer docs.'
+    );
     generate({ root, check: true });
     generate({ root });
     assert.deepEqual(fs.readFileSync(path.join(root, 'README.md')), before);
@@ -76,6 +83,32 @@ test('checks CRLF checkouts without rewriting them', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('summary generation keeps group navigation local and API rows linked to the reference', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-group-navigation-'));
+  try {
+    fs.mkdirSync(path.join(root, 'scripts'));
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(pkg));
+    const reference =
+      '# Reference\n## API summary\n\n### First group\n\n| API | Description | Returns |\n| --- | --- | --- |\n| [`first()`](#first) | Execute. | A value |\n\n### Second group\n\n| API | Description | Returns |\n| --- | --- | --- |\n| [`second()`](#second) | Execute again. | A value |\n';
+    fs.writeFileSync(path.join(root, 'scripts/API.template.md'), reference);
+    fs.writeFileSync(path.join(root, 'scripts/README.template.md'), '# Fixture\n{{API_SUMMARY}}\n');
+    const output = generate({ root })['README.md'];
+    assert.ok(output.includes('[First group](#first-group) · [Second group](#second-group)'));
+    assert.ok(output.includes('### First group\n\n| API | Description | Returns |'));
+    assert.ok(output.includes('[`first()`](docs/API.md#first)'));
+    assert.ok(output.includes('[`second()`](docs/API.md#second)'));
+    assert.ok(!output.includes('[First group](docs/API.md#first-group)'));
+    fs.writeFileSync(
+      path.join(root, 'scripts/API.template.md'),
+      reference.replace('### First group', '**First group**')
+    );
+    assert.throws(() => generate({ root }), /H3 group heading/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('ignores tilde and nested fences and counts anchors at every heading level', () => {
   const output = render(
     '# Shared\n{{TOC}}\n~~~~js\n## Hidden\n```\n## Hidden too\n~~~~\n## Shared\n### Shared\n## Shared\n',
@@ -136,14 +169,69 @@ test('production README follows the shared schema with complete navigation and v
   );
 });
 
-test('API summary links every public call form, named alias and returned renderer', () => {
+test('documentation checks reject shared README layout regressions', () => {
+  const root = path.resolve(__dirname, '..');
+  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  const reference = fs.readFileSync(path.join(root, 'docs/API.md'), 'utf8');
+  const check = require('./documentation-contract');
+  const summary = readme.split('## API summary\n')[1].split('\n## ')[0];
+  assert.match(summary, /^### /m);
+  for (const [changed, error] of [
+    [readme.replace(/### (Package exports|Compiled renderer)/g, '**$1**'), /H3 group heading/],
+    [
+      readme.replace('[Package exports](#package-exports)', '[Package exports](docs/API.md#package-exports)'),
+      /API group jump links/
+    ],
+    [
+      readme.replace('Licensed under the [MIT licence](LICENSE.md).', '[MIT](LICENSE.md) © Project author.'),
+      /Licence sentence/
+    ]
+  ]) {
+    assert.throws(() => check(changed, reference, root), error);
+  }
+});
+
+test('repository docs keep the canonical checker and contributor entry points', () => {
+  const root = path.resolve(__dirname, '..');
+  const shared = path.resolve(root, '../../Instructions/check-library-readme.cjs');
+  const checker = fs.existsSync(shared) ? shared : './lib/check-library-readme.cjs';
+
+  require(checker).checkRepository(root);
+});
+
+test('shared README checker accepts task navigation between usage and the API summary', () => {
+  const readme = fs.readFileSync(path.resolve(__dirname, '../README.md'), 'utf8');
+  const tasks = readme
+    .replace('- [API summary](#api-summary)', '- [Common tasks](#common-tasks)\n- [API summary](#api-summary)')
+    .replace(
+      '## API summary\n',
+      '## Common tasks\n\n### Preview missing values\n\nUse the preserve policy.\n\n## API summary\n'
+    );
+
+  assert.doesNotThrow(() => require('./lib/check-library-readme.cjs')(tasks, 'README.md'));
+  const misplaced = tasks
+    .replace('## Common tasks\n\n### Preview missing values\n\nUse the preserve policy.\n\n', '')
+    .replace(
+      '## TypeScript\n',
+      '## Common tasks\n\n### Preview missing values\n\nUse the preserve policy.\n\n## TypeScript\n'
+    );
+
+  assert.throws(() => require('./lib/check-library-readme.cjs')(misplaced, 'README.md'), /order|Common tasks/);
+});
+
+test('API summary separates package exports from the functions and properties on a compiled renderer', () => {
   const reference = fs.readFileSync(path.resolve(__dirname, '../docs/API.md'), 'utf8');
   const summary = reference.split('## API summary\n')[1].split('\n## ')[0];
   const rows = [...summary.matchAll(/^\| \[`([^`]+)`\]\(#([^)]*)\) \| (.+) \| (.+) \|$/gm)];
   const helpers = Object.keys(require('..'));
+  const [exportsSummary, rendererSummary] = summary.split('### Compiled renderer\n');
+  assert.match(exportsSummary, /### Package exports\n/);
+  assert.match(exportsSummary, /\*\*Default export\.\*\*/);
+  assert.match(exportsSummary, /\*\*Named export\.\*\*/);
+  assert.match(rendererSummary, /a variable you assign that function to/);
   assert.deepEqual(
     rows.map((row) => row[1].split('(')[0]).sort(),
-    ['template', 'renderer', ...helpers, ...helpers.map((name) => 'template.' + name)].sort()
+    ['template', 'renderer', 'renderer.placeholderNames', 'renderer.missingNames', ...helpers].sort()
   );
   for (const row of rows) {
     const name = row[1].split('(')[0];
@@ -161,10 +249,21 @@ test('API summary links every public call form, named alias and returned rendere
 });
 
 test('returned renderer contributes to reference coverage', () => {
-  const api = () => function renderer() {};
-  assert.deepEqual(referenceCoverage(api, '### `template()`\nCreates a renderer.\n').missing, ['renderer']);
+  const api = () =>
+    Object.defineProperty(function renderer() {}, 'placeholderNames', {
+      get() {
+        throw Error('Coverage inventory must not invoke property getters');
+      }
+    });
+  assert.deepEqual(referenceCoverage(api, '### `template()`\nCreates a renderer.\n').missing, [
+    'renderer',
+    'renderer.placeholderNames'
+  ]);
   assert.equal(
-    referenceCoverage(api, '### `template()`\nCreates a renderer.\n### `renderer(values?)`\nRenders text.\n').percent,
+    referenceCoverage(
+      api,
+      '### `template()`\nCreates a renderer.\n### `renderer(values?)`\nRenders text.\n### `renderer.placeholderNames`\nLists names.\n'
+    ).percent,
     '100'
   );
 });
@@ -174,6 +273,7 @@ test('overview Contents lists same-document sections only', () => {
   assert.ok(output.includes('- [API summary](#api-summary)\n- [Behaviour](#behaviour)'));
   assert.ok(!output.includes('(docs/API.md)'));
 });
+
 test('documentation checks reject broken cross-document fragments', () => {
   const root = path.resolve(__dirname, '..');
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
@@ -391,4 +491,16 @@ test('example checks ignore fenced text inside HTML comments', (t) => {
   const directory = exampleFixture(t, 'README.md', example);
   assert.match(checkExampleResults(directory), /^# fail 0$/m);
   require('./documentation-types')(directory);
+});
+
+test('browser URL metadata updates inside HTML while template examples remain literal', () => {
+  const source =
+    '```html\n<script src="{{BROWSER_BUNDLE_URL}}"></script>\n```\n```js\ntemplate("{{NAME}} {{VERSION}}");\n```';
+  for (const version of ['1.0.0', '2.0.0']) {
+    const output = render(source, { ...pkg, name: '@scope/template', version });
+    assert.ok(
+      output.includes('src="https://cdn.jsdelivr.net/npm/@scope/template@' + version + '/dist/go-template-fn.min.js"')
+    );
+    assert.ok(output.includes('template("{{NAME}} {{VERSION}}");'));
+  }
 });

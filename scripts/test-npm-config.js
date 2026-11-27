@@ -24,10 +24,16 @@ function fixture(t, scripts) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'template-npm-config-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, 'scripts'));
-  for (const file of ['verify-release.js', 'verify-candidate.js', 'release-tools.js', 'independent-test-env.js']) {
+  for (const file of [
+    'verify-release.js',
+    'verify-candidate.js',
+    'release-tools.js',
+    'independent-test-env.js',
+    'root-package-guard.js'
+  ]) {
     fs.copyFileSync(path.join(root, 'scripts', file), path.join(dir, 'scripts', file));
   }
-  const pkg = { name: metadata.name, version: metadata.version, private: true, scripts, files: ['dist'] };
+  const pkg = { name: metadata.name, version: metadata.version, private: true, scripts };
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_/i.test(key)));
   delete env.NODE_ENV;
   Object.assign(env, {
@@ -58,7 +64,8 @@ function saveProject(project, packages = {}) {
 }
 function execute(project, script, args = []) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [path.join(project.dir, 'scripts', script), ...args], {
+    const executable = path.isAbsolute(script) ? script : path.join(project.dir, 'scripts', script);
+    const child = spawn(process.execPath, [executable, ...args], {
       cwd: project.dir,
       env: project.env,
       stdio: ['ignore', 'pipe', 'pipe']
@@ -88,46 +95,81 @@ function execute(project, script, args = []) {
   });
 }
 
-for (const mode of ['normal', 'environment', 'npmrc', 'successful-gate']) {
-  test('real npm lifecycle: ' + mode, async (t) => {
-    const project = fixture(t, {
-      prepack: 'node leaf.cjs prepack',
-      build: 'node leaf.cjs build',
-      'verify:candidate': 'node leaf.cjs candidate'
-    });
-    const { dir, env } = project;
-    env.npm_config_offline = 'true';
-    if (mode === 'environment' || mode === 'successful-gate') env.npm_config_ignore_scripts = 'true';
-    if (mode === 'npmrc') fs.writeFileSync(path.join(dir, '.npmrc'), 'ignore-scripts=true\n');
-    fs.mkdirSync(path.join(dir, 'dist'));
-    for (const file of ['go-template-fn.js', 'go-template-fn.min.js', 'go-template-fn.min.js.map']) {
-      fs.writeFileSync(path.join(dir, 'dist', file), 'stable fixture distribution');
-    }
-    fs.writeFileSync(
-      path.join(dir, 'leaf.cjs'),
-      `
+function ignoreScriptsSetting(project, mode) {
+  project.env.npm_config_offline = 'true';
+  if (mode === 'environment') project.env.npm_config_ignore_scripts = 'true';
+  if (mode === 'npmrc') fs.writeFileSync(path.join(project.dir, '.npmrc'), 'ignore-scripts=true\n');
+}
+
+for (const mode of ['normal', 'environment', 'npmrc']) {
+  for (const successfulGate of [false, true]) {
+    test('real npm generated-package release: ' + mode + ', checks pass=' + successfulGate, async (t) => {
+      const project = fixture(t, {
+        prepack: 'node scripts/root-package-guard.js',
+        prepublishOnly: 'node scripts/root-package-guard.js',
+        build: 'node leaf.cjs build',
+        'verify:checks': 'node leaf.cjs checks',
+        'verify:candidate': 'node leaf.cjs candidate'
+      });
+      const { dir } = project;
+      ignoreScriptsSetting(project, mode);
+      fs.writeFileSync(
+        path.join(dir, 'leaf.cjs'),
+        `
       const fs = require('node:fs');
       const step = process.argv[2];
       fs.appendFileSync('steps.txt', step + '\\n');
-      if (step === 'prepack' && ${mode !== 'successful-gate'}) {
-        console.error('deliberate prepack gate failure'); process.exit(17);
+      if (step === 'build') {
+        fs.mkdirSync('package/dist', {recursive:true});
+        fs.writeFileSync('package/index.js', 'module.exports = 1;\\n');
+        fs.writeFileSync('package/index.d.ts', 'declare const value: 1; export = value;\\n');
+        fs.writeFileSync('package/dist/fixture.js', 'stable fixture distribution');
+        fs.writeFileSync('package/package.json', JSON.stringify({name:${JSON.stringify(metadata.name)}, version:${JSON.stringify(metadata.version)}, files:['index.js','index.d.ts','dist']}));
+      }
+      if (step === 'checks' && ${!successfulGate}) {
+        console.error('deliberate source check failure'); process.exit(17);
       }
     `
-    );
-    saveProject(project);
-    const result = await execute(project, 'verify-release.js');
-    const calls = fs.readFileSync(path.join(dir, 'steps.txt'), 'utf8').trim().split('\n');
-    if (mode === 'successful-gate') {
-      assert.equal(result.status, 0, result.stdout + result.stderr);
-      assert.deepEqual(calls, ['prepack', 'build', 'candidate']);
-      assert.ok(fs.existsSync(path.join(dir, 'artifacts', filename + '.sha256')));
-    } else {
-      assert.equal(result.status, 17, result.stdout + result.stderr);
-      assert.match(result.stderr, /deliberate prepack gate failure/);
-      assert.deepEqual(calls, ['prepack']);
-      assert.equal(fs.existsSync(path.join(dir, 'artifacts', filename)), false);
-    }
-  });
+      );
+      saveProject(project);
+      const result = await execute(project, 'verify-release.js');
+      const calls = fs.readFileSync(path.join(dir, 'steps.txt'), 'utf8').trim().split('\n');
+      if (successfulGate) {
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+        assert.deepEqual(calls, ['build', 'checks', 'build', 'candidate']);
+        assert.ok(fs.existsSync(path.join(dir, 'artifacts', filename + '.sha256')));
+        assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'package/package.json'))).scripts, undefined);
+      } else {
+        assert.equal(result.status, 17, result.stdout + result.stderr);
+        assert.match(result.stderr, /deliberate source check failure/);
+        assert.deepEqual(calls, ['build', 'checks']);
+        assert.equal(fs.existsSync(path.join(dir, 'artifacts', filename)), false);
+      }
+    });
+  }
+}
+
+for (const hook of ['prepack', 'prepublishOnly']) {
+  for (const mode of ['normal', 'environment', 'npmrc']) {
+    test('real npm rejects the private root through ' + hook + ': ' + mode, async (t) => {
+      assert.equal(metadata.private, true);
+      assert.equal(metadata.scripts[hook], 'node scripts/root-package-guard.js');
+      const project = fixture(t, { [hook]: metadata.scripts[hook] });
+      ignoreScriptsSetting(project, mode);
+      saveProject(project);
+      const args =
+        hook === 'prepack'
+          ? ['pack', '--ignore-scripts=false', '--pack-destination', project.dir]
+          : ['run', 'prepublishOnly'];
+      const result = await execute(project, npmCli, args);
+      assert.notEqual(result.status, 0, result.stdout + result.stderr);
+      assert.match(result.stderr, /private development root cannot be packed or published/);
+      assert.equal(
+        fs.readdirSync(project.dir).some((name) => name.endsWith('.tgz')),
+        false
+      );
+    });
+  }
 }
 
 for (const mode of ['normal', 'production', 'omit-dev', 'npmrc', 'clean']) {

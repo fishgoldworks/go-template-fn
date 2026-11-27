@@ -1,5 +1,5 @@
 'use strict';
-// Compare names-only inspection in isolated before/after processes. No timing threshold.
+// Compare compile-and-inspect with the historical source-query API. No timing threshold.
 const { performance } = require('node:perf_hooks');
 const { spawnSync } = require('node:child_process');
 const assert = require('node:assert/strict');
@@ -24,6 +24,11 @@ const cases = [
   }
 ];
 function invoke(template, item) {
+  // Historical inputs expose standalone helpers. Current inputs attach inspection to the renderer.
+  if (typeof template[item.method] !== 'function') {
+    const renderer = template(item.text, item.options);
+    return item.method === 'getPlaceholderNames' ? renderer.placeholderNames : renderer.missingNames(item.values);
+  }
   return item.method === 'getPlaceholderNames'
     ? template.getPlaceholderNames(item.text, item.options)
     : template.getMissingPlaceholderNames(item.text, item.values, item.options);

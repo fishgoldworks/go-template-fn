@@ -117,8 +117,8 @@ var templateCapabilities = (function () {
     same(template()(), '', 'nullish template');
     same(template('literal')(), 'literal', 'constant template');
     same(template.render('${x}/${x}', { x: 7 }), '7/7', 'one-shot rendering');
-    same(template.getPlaceholderNames('${ x }/${y}/${x}').join(','), 'x,y', 'unique names');
-    same(template.getMissingPlaceholderNames('${x}/${y}', { x: undefined }).join(','), 'y', 'presence');
+    same(template('${ x }/${y}/${x}').placeholderNames.join(','), 'x,y', 'unique names');
+    same(template('${x}/${y}').missingNames({ x: undefined }).join(','), 'y', 'presence');
     same(template('${ x }', { missing: 'preserve' })({}), '${ x }', 'preserve policy');
     throws(
       function () {
@@ -189,7 +189,7 @@ var templateCapabilities = (function () {
         return raw;
       }
     });
-    same(template.getMissingPlaceholderNames('${x}', values).length, 0, 'getter-free inspection');
+    same(template('${x}').missingNames(values).length, 0, 'getter-free inspection');
     same(order.length, 0, 'inspection does not read values');
     same(template('${x}/${x}')(values), 'X/X', 'getter rendering');
     same(order.join(','), 'get', 'one read per distinct name');
@@ -298,7 +298,7 @@ var templateCapabilities = (function () {
       );
       throws(
         function () {
-          template.getMissingPlaceholderNames('${x}', proxy);
+          template('${x}').missingNames(proxy);
         },
         function (e) {
           return e === error;

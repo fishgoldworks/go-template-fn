@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { consumerManifest, functionEntries, bundleFiles } = require('./package-layout');
 
 function inventory(directory, prefix = '') {
   return fs
@@ -15,7 +16,8 @@ function inventory(directory, prefix = '') {
 // Validate the installed payload before executing it. This is a current-checkout
 // consistency check, not a signature check or permission to execute untrusted packages.
 module.exports = function checkPackageContents(installed, root) {
-  const metadata = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const development = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const metadata = consumerManifest(root);
   const pkg = JSON.parse(fs.readFileSync(path.join(installed, 'package.json'), 'utf8'));
   const files = inventory(installed);
   const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
@@ -27,35 +29,27 @@ module.exports = function checkPackageContents(installed, root) {
     assert.deepEqual(pkg[key], metadata[key], 'Packed metadata differs: ' + key);
   }
   for (const key of ['name', 'version', 'license', 'engines', 'devDependencies'])
-    assert.deepEqual(metadata[key], lock.packages[''][key], 'Lockfile differs: ' + key);
+    assert.deepEqual(development[key], lock.packages[''][key], 'Lockfile differs: ' + key);
   assert.equal(lock.version, metadata.version);
   assert.equal(pkg.license, 'MIT');
   assert.equal(pkg.engine, undefined);
   assert.deepEqual(pkg.engines, { node: '>=8.0.0' });
   assert.deepEqual(Object.keys(pkg.dependencies || {}), []);
-  assert.deepEqual(
-    files,
-    [
-      'CHANGELOG.md',
-      'LICENSE.md',
-      'README.md',
-      'docs/API.md',
-      'dist/go-template-fn.js',
-      'dist/go-template-fn.min.js',
-      'dist/go-template-fn.min.js.map',
-      'index.d.ts',
-      'index.js',
-      'package.json',
-      'src/template.js'
-    ].sort()
-  );
+  assert.deepEqual(files, ['package.json', ...metadata.files].sort());
   // The manifest has npm-normalised metadata and is checked semantically above.
   // All other shipped files must be the exact bytes from the reviewed checkout;
   // matching documentation alone cannot establish entry/declaration freshness.
+  const generated = functionEntries(root);
   for (const file of files) {
     if (file === 'package.json') continue;
     assert.ok(
-      fs.readFileSync(path.join(installed, file)).equals(fs.readFileSync(path.join(root, file))),
+      fs
+        .readFileSync(path.join(installed, file))
+        .equals(
+          Object.hasOwn(generated, file)
+            ? Buffer.from(generated[file])
+            : fs.readFileSync(path.join(root, bundleFiles.includes(file) ? 'package' : '', file))
+        ),
       'Packaged file differs: ' + file
     );
   }

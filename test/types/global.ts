@@ -5,8 +5,8 @@ void [globalText, globalFragments];
 
 const globalTyped: string = template<{ name: string }>('${name}', { missing: 'throw' })({ name: 'M' });
 const globalOnce: string = template.render('${name}', { name: 'M' });
-const globalNames: string[] = template.getPlaceholderNames('${name}');
-const globalMissing: string[] = template.getMissingPlaceholderNames('${name}', {});
+const globalNames: readonly string[] = template('${name}').placeholderNames;
+const globalMissing: string[] = template('${name}').missingNames({});
 // @ts-expect-error Typed global renderer requires its argument.
 template<{ name: string }>('${name}')();
 void [globalTyped, globalOnce, globalNames, globalMissing];

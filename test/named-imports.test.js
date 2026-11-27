@@ -15,14 +15,12 @@ for (const entry of ['index.js', 'src/template.js']) {
         '-e',
         `
             import assert from 'node:assert/strict';
-            import template, { render, getPlaceholderNames, getMissingPlaceholderNames } from ${JSON.stringify(url)};
+            import template, { render } from ${JSON.stringify(url)};
             assert.equal(render, template.render);
-            assert.equal(getPlaceholderNames, template.getPlaceholderNames);
-            assert.equal(getMissingPlaceholderNames, template.getMissingPlaceholderNames);
             assert.equal(render('Hi \u0024{name}', {name:'Michael'}), 'Hi Michael');
             assert.deepEqual(render('\u0024{x}', {x:7}, {returnAsFragments:true}), [7]);
-            assert.deepEqual(getPlaceholderNames('\u0024{x}/\u0024{ y }/\u0024{x}'), ['x','y']);
-            assert.deepEqual(getMissingPlaceholderNames('\u0024{x}\u0024{y}', {x:undefined}), ['y']);
+            assert.deepEqual(template('\u0024{x}/\u0024{ y }/\u0024{x}').placeholderNames, ['x','y']);
+            assert.deepEqual(template('\u0024{x}\u0024{y}').missingNames({x:undefined}), ['y']);
             assert.equal(render('\u0024{ x }', {}, {missing:'preserve'}), '\u0024{ x }');
             assert.throws(() => render('\u0024{x}', {}, {missing:'throw'}), e => e.code === 'ERR_TEMPLATE_MISSING_VALUE' && e.placeholderName === 'x');
             process.stdout.write('passed');

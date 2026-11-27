@@ -3,11 +3,20 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { mapProse } = require('./documentation-contract');
+const { consumerManifest } = require('./package-layout');
+const checkReadme = require('./lib/check-library-readme.cjs');
 function referenceCoverage(api, text) {
   if (typeof api !== 'function') throw new TypeError('The public template export must be callable.');
   const names = ['template', ...Object.keys(api).map((name) => 'template.' + name)];
   // An empty compilation safely exposes the public returned renderer.
-  if (typeof api() === 'function') names.push('renderer');
+  const renderer = api();
+  if (typeof renderer === 'function') {
+    names.push('renderer');
+    const intrinsicNames = Object.getOwnPropertyNames(function () {});
+    for (const name of Object.getOwnPropertyNames(renderer)) {
+      if (!intrinsicNames.includes(name)) names.push('renderer.' + name);
+    }
+  }
   const sections = new Map();
   let section = null;
   const prose = mapProse(
@@ -19,7 +28,7 @@ function referenceCoverage(api, text) {
     const heading = /^(#{1,4})\s+(.+)$/.exec(line);
     if (heading) {
       section = null;
-      const reference = /^(?:template(?:\.[A-Za-z_$][\w$]*)?|renderer)(?=\(|$)/.exec(heading[2].replace(/^`|`$/g, ''));
+      const reference = /^(?:template|renderer)(?:\.[A-Za-z_$][\w$]*)?(?=\(|$)/.exec(heading[2].replace(/^`|`$/g, ''));
       if (heading[1].length === 3 && /^`[^`]+`$/.test(heading[2]) && reference) {
         section = reference[0];
         sections.set(section, false);
@@ -31,7 +40,13 @@ function referenceCoverage(api, text) {
   return { total: names.length, covered, missing, percent: String(Math.round((100 * covered) / names.length)) };
 }
 function render(template, pkg, api, reference) {
-  const text = template.replace(/\r\n/g, '\n');
+  // This explicit URL marker also expands in HTML; template-language examples stay literal.
+  const text = template
+    .replace(/\r\n/g, '\n')
+    .replaceAll(
+      '{{BROWSER_BUNDLE_URL}}',
+      'https://cdn.jsdelivr.net/npm/' + pkg.name + '@' + pkg.version + '/dist/go-template-fn.min.js'
+    );
   const prose = mapProse(
     text,
     (value) => value,
@@ -86,16 +101,27 @@ function summaryTables(reference) {
     () => '\n'
   );
   const section = prose.split('## API summary\n')[1]?.split('\n## ')[0];
-  const tables =
-    section &&
-    [...section.matchAll(/(?:\*\*[^*\n]+\*\*\n\n)?\| API \| Description \| Returns \|\n(?:\|[^\n]+\n)+/g)].map(
-      (match) => match[0].trimEnd()
-    );
+  const tables = section && [
+    ...section.matchAll(/(?:### ([^\n]+)\n\n)?\| API \| Description \| Returns \|\n(?:\|[^\n]+\n)+/g)
+  ];
   if (!tables || !tables.length) throw Error('The API reference must contain an API summary table.');
-  return tables.join('\n\n');
+  const navigation =
+    tables.length > 1
+      ? tables
+          .map((table) => {
+            if (!table[1]) throw Error('Each API summary table needs an H3 group heading.');
+            const anchor = table[1]
+              .toLowerCase()
+              .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+              .replace(/\s/g, '-');
+            return '[' + table[1] + '](#' + anchor + ')';
+          })
+          .join(' · ') + '\n\n'
+      : '';
+  return navigation + tables.map((table) => table[0].trimEnd().replace(/\]\(#/g, '](docs/API.md#')).join('\n\n');
 }
 function generate({ root = path.resolve(__dirname, '..'), check = false } = {}) {
-  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const pkg = consumerManifest(root);
   const referenceTemplate = fs.readFileSync(path.join(root, 'scripts/API.template.md'), 'utf8');
   const template = fs.readFileSync(path.join(root, 'scripts/README.template.md'), 'utf8');
   const prose = mapProse(
@@ -108,12 +134,10 @@ function generate({ root = path.resolve(__dirname, '..'), check = false } = {}) 
     (value) => value,
     () => '\n'
   );
-  const api = /\{\{DOCS_/.test(prose + referenceProse) ? require(path.join(root, pkg.main || 'index.js')) : undefined;
+  const api = /\{\{DOCS_/.test(prose + referenceProse) ? require(path.join(root, 'index.js')) : undefined;
   const reference = render(referenceTemplate, pkg, api);
   if (prose.split('{{API_SUMMARY}}').length !== 2) throw Error('The README needs exactly one API summary field.');
-  const overview = mapProse(template, (part) =>
-    part.replace('{{API_SUMMARY}}', () => summaryTables(reference).replace(/\]\(#/g, '](docs/API.md#'))
-  );
+  const overview = mapProse(template, (part) => part.replace('{{API_SUMMARY}}', () => summaryTables(reference)));
   const documents = { 'README.md': render(overview, pkg, api, reference), 'docs/API.md': reference };
   for (const [name, output] of Object.entries(documents)) {
     const target = path.join(root, name);
@@ -132,6 +156,7 @@ if (require.main === module) {
   if (process.argv.slice(2).some((arg) => arg !== '--check') || process.argv.length > 3)
     throw Error('Usage: node scripts/docs.js [--check]');
   generate({ check: process.argv.includes('--check') });
+  if (process.argv.includes('--check')) checkReadme.checkRepository(path.resolve(__dirname, '..'));
   console.log(
     process.argv.includes('--check') ? 'README.md and docs/API.md are current.' : 'Generated README.md and docs/API.md.'
   );

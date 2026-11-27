@@ -41,13 +41,13 @@ function fixture(t) {
   for (const filename of ['package.json', 'LICENSE.md']) {
     fs.copyFileSync(path.join(project, filename), path.join(root, filename));
   }
-  fs.mkdirSync(path.join(root, 'dist'));
-  fs.writeFileSync(path.join(root, 'dist/previous.txt'), 'previous valid release');
+  fs.mkdirSync(path.join(root, 'package'));
+  fs.writeFileSync(path.join(root, 'package/previous.txt'), 'previous valid release');
   return root;
 }
 function unchanged(root) {
-  assert.deepEqual(fs.readdirSync(path.join(root, 'dist')), ['previous.txt']);
-  assert.equal(fs.readFileSync(path.join(root, 'dist/previous.txt'), 'utf8'), 'previous valid release');
+  assert.deepEqual(fs.readdirSync(path.join(root, 'package')), ['previous.txt']);
+  assert.equal(fs.readFileSync(path.join(root, 'package/previous.txt'), 'utf8'), 'previous valid release');
   assert.deepEqual(
     fs.readdirSync(root).filter((filename) => filename.startsWith('.build-')),
     []
@@ -80,7 +80,7 @@ for (const closeFails of [false, true]) {
   });
 }
 
-test('reported compilation errors close the compiler and preserve the previous dist', async (t) => {
+test('reported compilation errors close the compiler and preserve the previous package', async (t) => {
   const root = fixture(t);
   let closed = 0;
   const build = loadBuild(() => ({
@@ -162,7 +162,7 @@ test('minification waits for the asynchronous compiler close callback', { timeou
     // This detects a missing await without relying on a timing threshold.
     await new Promise(setImmediate);
     assert.equal(minified, false, 'minification must not race compiler cleanup');
-    assert.equal(fs.readFileSync(path.join(root, 'dist/previous.txt'), 'utf8'), 'previous valid release');
+    assert.equal(fs.readFileSync(path.join(root, 'package/previous.txt'), 'utf8'), 'previous valid release');
   } finally {
     finishClose();
     await outcome;
@@ -171,7 +171,7 @@ test('minification waits for the asynchronous compiler close callback', { timeou
   unchanged(root);
 });
 
-test('compiler construction failure removes staging without touching the previous dist', async (t) => {
+test('compiler construction failure removes staging without touching the previous package', async (t) => {
   const root = fixture(t);
   const failure = new Error('compiler construction failed');
   const build = loadBuild(() => {

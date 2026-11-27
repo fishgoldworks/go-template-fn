@@ -21,12 +21,12 @@ function check(text, startTag, endTag) {
   const results = new Map(['empty', 'preserve', 'throw'].map((policy) => [policy, expected(plan, values, policy)]));
   for (const [label, template] of entries) {
     const message = () => label + ': ' + JSON.stringify({ text, startTag, endTag });
-    assert.deepEqual(Array.from(template.getPlaceholderNames(text, options)), plan.names, message());
-    assert.deepEqual(Array.from(template.getMissingPlaceholderNames(text, values, options)), missingNames, message());
     for (const missing of ['empty', 'preserve', 'throw']) {
       const result = results.get(missing);
       for (const returnAsFragments of [false, true]) {
         const render = template(text, { ...options, missing, returnAsFragments });
+        assert.deepEqual(Array.from(render.placeholderNames), plan.names, message());
+        assert.deepEqual(Array.from(render.missingNames(values)), missingNames, message());
         if (Object.hasOwn(result, 'error')) {
           assert.throws(
             () => render(values),

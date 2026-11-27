@@ -3,11 +3,11 @@
 function examples(template) {
   const messageText = 'Hi ${recipientName}, your offer for ${listingTitle} was accepted. View: ${listingUrl}';
   const supportedFields = new Set(['recipientName', 'listingTitle', 'listingUrl']);
-  const unsupported = template
-    .getPlaceholderNames('Your offer for ${listingTtile} was accepted.')
-    .filter((name) => !supportedFields.has(name));
-  const sampleValues = { recipientName: 'Michael', listingTitle: 'Garden tidy-up' };
-  const missing = template.getMissingPlaceholderNames(messageText, sampleValues);
+  const unsupported = template('Your offer for ${listingTtile} was accepted.').placeholderNames.filter(
+    (name) => !supportedFields.has(name)
+  );
+  const sampleValues = { recipientName: 'Guest', listingTitle: 'Garden tidy-up' };
+  const missing = template(messageText).missingNames(sampleValues);
   const preview = template(messageText, { missing: 'preserve' })(sampleValues);
   const renderNotification = template(messageText, { missing: 'throw' });
   let errorCode, missingPlaceholderName;

@@ -10,33 +10,42 @@ const name = require('../package.json').name;
 async function fixture(action) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), name + '-build-'));
   try {
-    for (const file of ['index.js', 'src', 'package.json', 'LICENSE.md'])
+    for (const file of [
+      'index.js',
+      'index.d.ts',
+      'src',
+      'package.json',
+      'LICENSE.md',
+      'CHANGELOG.md',
+      'scripts/README.template.md',
+      'scripts/API.template.md'
+    ])
       fs.cpSync(path.join(project, file), path.join(root, file), { recursive: true });
-    fs.mkdirSync(path.join(root, 'dist'));
-    fs.writeFileSync(path.join(root, 'dist/previous.txt'), 'previous valid release');
+    fs.mkdirSync(path.join(root, 'package'));
+    fs.writeFileSync(path.join(root, 'package/previous.txt'), 'previous valid release');
     await action(root);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
 function previous(root) {
-  assert.equal(fs.readFileSync(path.join(root, 'dist/previous.txt'), 'utf8'), 'previous valid release');
+  assert.equal(fs.readFileSync(path.join(root, 'package/previous.txt'), 'utf8'), 'previous valid release');
 }
 test('complete build creates executable bundles and a map of the readable bundle', () =>
   fixture(async (root) => {
     await build({ root });
     assert.deepEqual(
-      fs.readdirSync(path.join(root, 'dist')).sort(),
+      fs.readdirSync(path.join(root, 'package/dist')).sort(),
       [name + '.js', name + '.min.js', name + '.min.js.map'].sort()
     );
     const source = require(path.join(root, 'index.js'));
     for (const suffix of ['.js', '.min.js']) {
-      const api = require(path.join(root, 'dist', name + suffix));
+      const api = require(path.join(root, 'package/dist', name + suffix));
       assert.equal(typeof api, typeof source);
       assert.deepEqual(Object.keys(api), Object.keys(source));
     }
-    const readable = fs.readFileSync(path.join(root, 'dist', name + '.js'), 'utf8');
-    const map = JSON.parse(fs.readFileSync(path.join(root, 'dist', name + '.min.js.map'), 'utf8'));
+    const readable = fs.readFileSync(path.join(root, 'package/dist', name + '.js'), 'utf8');
+    const map = JSON.parse(fs.readFileSync(path.join(root, 'package/dist', name + '.min.js.map'), 'utf8'));
     assert.ok(map.sourcesContent.includes(readable));
     assert.equal(map.file, name + '.min.js');
   }));
@@ -68,6 +77,40 @@ test('minifier failure preserves the previous release', () =>
     );
     previous(root);
   }));
+
+test('documentation generation failure preserves the previous complete package', () =>
+  fixture(async (root) => {
+    fs.appendFileSync(path.join(root, 'scripts/README.template.md'), '\n{{UNKNOWN_DOCUMENTATION_TOKEN}}\n');
+    await assert.rejects(build({ root }), /UNKNOWN_DOCUMENTATION_TOKEN/);
+    previous(root);
+    assert.deepEqual(
+      fs.readdirSync(root).filter((file) => file.startsWith('.build-')),
+      []
+    );
+  }));
+
+test('function entry generation failure preserves the previous complete package', () =>
+  fixture(async (root) => {
+    const fault = Error('function entry write failed');
+    await assert.rejects(
+      build({
+        root,
+        fs: {
+          ...fs,
+          writeFileSync(file, ...args) {
+            if (path.basename(file) === 'render.mjs') throw fault;
+            return fs.writeFileSync(file, ...args);
+          }
+        }
+      }),
+      (error) => error === fault
+    );
+    previous(root);
+    assert.deepEqual(
+      fs.readdirSync(root).filter((file) => file.startsWith('.build-')),
+      []
+    );
+  }));
 test('invalid minified output is rejected before replacement', () =>
   fixture(async (root) => {
     await assert.rejects(
@@ -97,15 +140,15 @@ test('rollback failure retains and reports the old release', () =>
     const ops = {
       ...fs,
       renameSync(from, to) {
-        if (['output', 'previous-dist'].includes(path.basename(from))) throw Error('rename fault');
+        if (['output', 'previous-package'].includes(path.basename(from))) throw Error('rename fault');
         return fs.renameSync(from, to);
       }
     };
     await assert.rejects(build({ root, fs: ops }), (error) => {
-      assert.match(error.message, /previous dist is preserved at/);
+      assert.match(error.message, /previous package is preserved at/);
       const stage = fs.readdirSync(root).find((file) => file.startsWith('.build-'));
       assert.equal(
-        fs.readFileSync(path.join(root, stage, 'previous-dist/previous.txt'), 'utf8'),
+        fs.readFileSync(path.join(root, stage, 'previous-package/previous.txt'), 'utf8'),
         'previous valid release'
       );
       return true;
@@ -136,9 +179,9 @@ test('cleanup failure preserves the original build error and reports the staging
     );
     previous(root);
   }));
-test('failed first build leaves no partial dist', () =>
+test('failed first build leaves no partial package', () =>
   fixture(async (root) => {
-    fs.rmSync(path.join(root, 'dist'), { recursive: true });
+    fs.rmSync(path.join(root, 'package'), { recursive: true });
     await assert.rejects(
       build({
         root,
@@ -147,7 +190,7 @@ test('failed first build leaves no partial dist', () =>
         }
       })
     );
-    assert.equal(fs.existsSync(path.join(root, 'dist')), false);
+    assert.equal(fs.existsSync(path.join(root, 'package')), false);
   }));
 
 for (const [label, code] of [
@@ -175,7 +218,7 @@ test('standalone bundles carry the version and complete MIT permission notice', 
   fixture(async (root) => {
     await build({ root });
     for (const suffix of ['.js', '.min.js']) {
-      const code = fs.readFileSync(path.join(root, 'dist', name + suffix), 'utf8');
+      const code = fs.readFileSync(path.join(root, 'package/dist', name + suffix), 'utf8');
       assert.ok(code.includes(name + ' v' + require('../package.json').version));
       assert.ok(code.includes('Permission is hereby granted, free of charge'));
       assert.ok(code.includes('THE SOFTWARE IS PROVIDED "AS IS"'));
@@ -194,7 +237,7 @@ test('source-map content accepts checkout line endings but rejects changed sourc
         return result;
       }
     });
-    const before = fs.readFileSync(path.join(root, 'dist', name + '.js'));
+    const before = fs.readFileSync(path.join(root, 'package/dist', name + '.js'));
     await assert.rejects(
       build({
         root,
@@ -208,7 +251,7 @@ test('source-map content accepts checkout line endings but rejects changed sourc
       }),
       /source map/i
     );
-    assert.deepEqual(fs.readFileSync(path.join(root, 'dist', name + '.js')), before);
+    assert.deepEqual(fs.readFileSync(path.join(root, 'package/dist', name + '.js')), before);
   }));
 
 for (const failure of [undefined, null, false, 0, '']) {

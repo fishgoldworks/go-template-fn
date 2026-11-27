@@ -10,7 +10,9 @@ function packPackage(destination = path.dirname(defaultTarball)) {
   const temporary = fs.mkdtempSync(path.join(destination, '.pack-'));
   let failure;
   try {
-    const [packed] = JSON.parse(runNpm(['pack', root, '--ignore-scripts', '--json', '--pack-destination', temporary]));
+    const [packed] = JSON.parse(
+      runNpm(['pack', path.join(root, 'package'), '--ignore-scripts', '--json', '--pack-destination', temporary])
+    );
     if (path.basename(packed.filename) !== packed.filename) throw Error('Unexpected tarball filename');
     const tarball = path.join(destination, packed.filename);
     return retainTarball(path.join(temporary, packed.filename), tarball);

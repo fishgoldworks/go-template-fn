@@ -186,7 +186,7 @@ for (const [entry, template] of entries) {
             Object.defineProperty(object, 'b', { enumerable: false });
             delete object.c;
             object.d = undefined;
-            nested = template.getMissingPlaceholderNames('${inner}/${gap}', {
+            nested = template('${inner}/${gap}').missingNames({
               get inner() {
                 return assert.fail('ordinary getter was invoked');
               }
@@ -202,14 +202,14 @@ for (const [entry, template] of entries) {
         }
       });
       const text = '${a}/${b}/${a}/${c}/${d}';
-      const result = template.getMissingPlaceholderNames(text, values);
+      const result = template(text).missingNames(values);
       output(result, ['b', 'c'], true);
       assert.deepEqual(calls, ['a', 'b', 'c', 'd']);
       output(nested, ['gap'], true);
       nested.push('changed');
       Object.freeze(result);
       calls.length = 0;
-      const next = template.getMissingPlaceholderNames(text, values);
+      const next = template(text).missingNames(values);
       output(next, ['a', 'b', 'c'], true);
       assert.notEqual(next, result);
       assert.deepEqual(calls, ['a', 'b', 'c', 'd']);
@@ -228,11 +228,11 @@ for (const [entry, template] of entries) {
           }
         );
         assert.throws(
-          () => template.getMissingPlaceholderNames('${a}/${b}/${c}', values),
+          () => template('${a}/${b}/${c}').missingNames(values),
           (error) => error === sentinel
         );
         assert.deepEqual(calls, ['a', 'b']);
-        output(template.getMissingPlaceholderNames('${a}/${b}/${c}', { a: null, b: undefined, c: false }), [], true);
+        output(template('${a}/${b}/${c}').missingNames({ a: null, b: undefined, c: false }), [], true);
       }
       let reads = 0;
       const values = {
@@ -243,7 +243,7 @@ for (const [entry, template] of entries) {
         },
         b: 'B'
       };
-      output(template.getMissingPlaceholderNames('${a}/${b}', values), [], true);
+      output(template('${a}/${b}').missingNames(values), [], true);
       assert.equal(reads, 0);
       missingError(() => template.render('${a}/${b}', values, { missing: 'throw' }), 'b');
       assert.equal(reads, 1);

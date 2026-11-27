@@ -7,6 +7,7 @@ const capabilities = require('./helpers/native-capabilities');
 const { spawnSync } = require('node:child_process');
 const independentTestEnv = require('../scripts/independent-test-env');
 const root = path.resolve(process.env.TEMPLATE_CAPABILITIES_ROOT || path.join(__dirname, '..'));
+const packageRoot = process.env.TEMPLATE_CAPABILITIES_ROOT ? root : path.join(root, 'package');
 const helper = fs.readFileSync(path.join(__dirname, 'helpers/native-capabilities.js'), 'utf8');
 
 function fresh(entry, mode, scenario, transform = (code) => code) {
@@ -38,10 +39,14 @@ function fresh(entry, mode, scenario, transform = (code) => code) {
     };
     context.define.amd = {};
   } else if (mode === 'exports-only') context.exports = {};
-  vm.runInContext(transform(fs.readFileSync(path.join(root, entry), 'utf8')), context, {
-    filename: entry,
-    timeout: 1000
-  });
+  vm.runInContext(
+    transform(fs.readFileSync(path.join(entry.startsWith('dist/') ? packageRoot : root, entry), 'utf8')),
+    context,
+    {
+      filename: entry,
+      timeout: 1000
+    }
+  );
   context.result =
     mode === 'commonjs'
       ? context.module.exports
@@ -79,7 +84,7 @@ test('absence checks reject eager and deferred optional-native dependencies', ()
   assert.throws(
     () =>
       fresh('src/template.js', 'commonjs', 'without-Reflect.get', (code) =>
-        code.replace('return template(strTemplate, options)(values);', 'return Reflect.get({}, "x");')
+        code.replace('function missingNames(values) {', 'function missingNames(values) { Reflect.get({}, "x");')
       ),
     /Reflect.get is not a function/
   );
@@ -89,7 +94,7 @@ for (const scenario of capabilities.scenarios) {
   test('actual CommonJS loader: ' + scenario.name, () => {
     const result = spawnSync(
       process.env.TEMPLATE_RUNTIME_NODE || process.execPath,
-      [path.join(__dirname, 'consumer/native-capabilities.js'), root, scenario.name],
+      [path.join(__dirname, 'consumer/native-capabilities.js'), packageRoot, scenario.name],
       {
         encoding: 'utf8',
         env: independentTestEnv(),

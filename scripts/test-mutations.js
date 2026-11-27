@@ -18,9 +18,13 @@ const mutations = [
   ],
   ['accept invalid missing policies', 'missing !== "empty" && missing !== "preserve" && missing !== "throw"', 'false'],
   ['ignore throw policy', 'missing === "throw") return createThrowingRenderer', 'false) return createThrowingRenderer'],
-  ['ignore preserve policy during parsing', 'start, missing === "preserve")', 'start, false)'],
-  ['inspectors read output option getters', 'if (rendering) {', 'if (true) {'],
-  ['reverse discovered name order', 'entries.push(name)', 'entries.unshift(name)'],
+  ['ignore preserve policy during parsing', 'start, config.missing === "preserve")', 'start, false)'],
+  [
+    'expose the mutable internal names',
+    'namesDescriptor.get = function () { return names.slice(); }',
+    'namesDescriptor.get = function () { return names; }'
+  ],
+  ['reverse discovered name order', 'names.push(entries[i].name)', 'names.unshift(entries[i].name)'],
   ['return all names as missing', '!propertyIsEnumerable.call(values, names[i])', 'true'],
   [
     'missing inspection reads values instead of descriptors',
@@ -41,13 +45,13 @@ const mutations = [
   ['strict loses structured placeholder name', 'error.placeholderName = name', 'error.placeholderName = "wrong"'],
   [
     'one-shot ignores provided options',
-    'return template(strTemplate, options)(values)',
-    'return template(strTemplate)(values)'
+    'return compileTemplate(strTemplate, options, false)(values)',
+    'return compileTemplate(strTemplate, undefined, false)(values)'
   ],
   [
     'inspection ignores supplied delimiters',
-    'readOptions(strTemplate, options, false)',
-    'readOptions(strTemplate, undefined, false)'
+    'readOptions(strTemplate, options)',
+    'readOptions(strTemplate, undefined)'
   ],
   ['overwrite duplicate positions', 'positions.push(parts.length);', 'positions[0] = parts.length;'],
   ['restart tail at zero', 'parts.push(strTemplate.substring(offset));', 'parts.push(strTemplate.substring(0));'],

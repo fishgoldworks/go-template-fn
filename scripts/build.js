@@ -5,6 +5,8 @@ const vm = require('node:vm');
 const webpack = require('webpack');
 const { minify_sync: minifyJavaScript } = require('terser');
 const checkArtifacts = require('./artifact-contract');
+const { assemblePackage } = require('./package-layout');
+const { generate } = require('./docs');
 const NAME = 'go-template-fn';
 
 async function bundle(root, output) {
@@ -80,8 +82,8 @@ function validateApi(api, expected, filename, mode) {
   if (
     api('Hi ${name}')({ name: 'Ada' }) !== 'Hi Ada' ||
     api.render('${x}/${x}', { x: 'X' }) !== 'X/X' ||
-    api.getPlaceholderNames('${x}/${y}/${x}').join(',') !== 'x,y' ||
-    api.getMissingPlaceholderNames('${x}/${y}', { x: 1 }).join(',') !== 'y'
+    api('${x}/${y}/${x}').placeholderNames.join(',') !== 'x,y' ||
+    api('${x}/${y}').missingNames({ x: 1 }).join(',') !== 'y'
   )
     throw Error(`${filename} (${mode}) failed the template API contract.`);
 }
@@ -125,18 +127,21 @@ async function build({
   fs = nativeFs,
   minify: minifier = minifyJavaScript
 } = {}) {
-  const dist = path.join(root, 'dist');
+  const dist = path.join(root, 'package');
   const stage = fs.mkdtempSync(path.join(root, '.build-'));
   const output = path.join(stage, 'output');
-  const backup = path.join(stage, 'previous-dist');
+  const backup = path.join(stage, 'previous-package');
   let keepRecoveryFiles = false;
   let failure;
   let failed = false;
   try {
-    fs.mkdirSync(output);
-    await bundle(root, output);
-    minify(output, fs, minifier);
-    validate(root, output, fs);
+    const bundles = path.join(output, 'dist');
+    fs.mkdirSync(bundles, { recursive: true });
+    await bundle(root, bundles);
+    minify(bundles, fs, minifier);
+    validate(root, bundles, fs);
+    generate({ root });
+    assemblePackage(root, output, fs);
     let hadPrevious = false;
     try {
       fs.renameSync(dist, backup);
@@ -155,7 +160,7 @@ async function build({
           // eslint-disable-next-line preserve-caught-error -- AggregateError.errors retains the original and recovery failures.
           throw new AggregateError(
             [error, rollbackError],
-            `Build failed; previous dist is preserved at ${backup}: ${error?.message ?? String(error)}; rollback failed: ${rollbackError?.message ?? String(rollbackError)}`
+            `Build failed; previous package is preserved at ${backup}: ${error?.message ?? String(error)}; rollback failed: ${rollbackError?.message ?? String(rollbackError)}`
           );
         }
       }
@@ -182,7 +187,9 @@ module.exports = { build };
 if (require.main === module) {
   if (process.argv.length > 2) throw Error('Usage: node scripts/build.js');
   build()
-    .then(() => console.log('Built and validated ' + NAME + ' readable/minified UMD and source map.'))
+    .then(() =>
+      console.log('Built ' + NAME + ' consumer package, function entries, documentation and validated bundles.')
+    )
     .catch((error) => {
       console.error(error);
       process.exitCode = 1;

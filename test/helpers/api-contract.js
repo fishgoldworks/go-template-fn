@@ -20,10 +20,28 @@ function missing(fn, key) {
 }
 module.exports = function apiContract(template) {
   describe('API additions', function () {
-    for (const name of ['render', 'getPlaceholderNames', 'getMissingPlaceholderNames']) {
-      it('exports ' + name, () => assert.equal(typeof template[name], 'function'));
-    }
+    it('exports the one-shot renderer', () => assert.deepEqual(Object.keys(template), ['render']));
+
     describe('placeholder inspection', function () {
+      it('reuses the compiled names with each input and protects the template from edits to snapshots', () => {
+        const options = { startTag: '[', endTag: ']', missing: 'throw' };
+        const renderer = template('Hi [ name ], order [id] for [name]', options);
+        options.startTag = '<';
+
+        assert.deepEqual(arr(renderer.placeholderNames), ['name', 'id']);
+        assert.deepEqual(arr(renderer.missingNames({ name: undefined })), ['id']);
+        const sample = Object.defineProperty({ id: 42 }, 'name', {
+          enumerable: true,
+          get() {
+            throw Error('Inspection read an ordinary getter');
+          }
+        });
+        assert.deepEqual(arr(renderer.missingNames(sample)), []);
+        renderer.placeholderNames.push('other');
+        assert.deepEqual(arr(renderer.placeholderNames), ['name', 'id']);
+        assert.equal(renderer({ name: 'Ari', id: 42 }), 'Hi Ari, order 42 for Ari');
+      });
+
       const examples = [
         [undefined, []],
         [null, []],
@@ -41,11 +59,9 @@ module.exports = function apiContract(template) {
         ['${name with spaces}', ['name with spaces']]
       ];
       for (const [text, names] of examples) {
-        it('names from ' + JSON.stringify(text), () =>
-          assert.deepEqual(arr(template.getPlaceholderNames(text)), names)
-        );
+        it('names from ' + JSON.stringify(text), () => assert.deepEqual(arr(template(text).placeholderNames), names));
         it('all absent from ' + JSON.stringify(text), () =>
-          assert.deepEqual(arr(template.getMissingPlaceholderNames(text)), names)
+          assert.deepEqual(arr(template(text).missingNames()), names)
         );
       }
       for (const [startTag, endTag, text, names] of [
@@ -56,24 +72,33 @@ module.exports = function apiContract(template) {
         ['[.*', '+]', '[.*x+]', ['x']]
       ]) {
         it('supports literal delimiters ' + startTag + ' ' + endTag, () => {
-          assert.deepEqual(arr(template.getPlaceholderNames(text, { startTag, endTag })), names);
+          assert.deepEqual(arr(template(text, { startTag, endTag }).placeholderNames), names);
           assert.deepEqual(
-            arr(template.getMissingPlaceholderNames(text, own(names[0], undefined), { startTag, endTag })),
+            arr(template(text, { startTag, endTag }).missingNames(own(names[0], undefined))),
             names.slice(1)
           );
         });
       }
-      it('returns fresh mutable name arrays', () => {
-        const a = template.getPlaceholderNames('${x}${y}');
+      it('returns a read-only property with independent name snapshots', () => {
+        const renderer = template('${x}${y}');
+        const a = renderer.placeholderNames;
+        typeError(() => {
+          renderer.placeholderNames = [];
+        });
         a[0] = 'changed';
         a.push('z');
-        assert.deepEqual(arr(template.getPlaceholderNames('${x}${y}')), ['x', 'y']);
-        assert.notEqual(template.getPlaceholderNames('plain'), template.getPlaceholderNames('plain'));
+        assert.deepEqual(arr(renderer.placeholderNames), ['x', 'y']);
+        const constant = template('plain');
+        assert.notEqual(constant.placeholderNames, constant.placeholderNames);
       });
       it('returns fresh mutable missing arrays', () => {
-        const a = template.getMissingPlaceholderNames('${x}${y}', { x: 1 });
+        const renderer = template('${x}${y}');
+        const values = { x: 1 };
+        const a = renderer.missingNames(values);
         a[0] = 'changed';
-        assert.deepEqual(arr(template.getMissingPlaceholderNames('${x}${y}', { x: 1 })), ['y']);
+        assert.deepEqual(arr(renderer.missingNames(values)), ['y']);
+        assert.notEqual(a, renderer.missingNames(values));
+        assert.notEqual(renderer.missingNames(), renderer.missingNames());
       });
       it('missing inspection never invokes ordinary getters or coercion', () => {
         const values = {
@@ -86,7 +111,7 @@ module.exports = function apiContract(template) {
             }
           }
         };
-        assert.deepEqual(arr(template.getMissingPlaceholderNames('${x}/${y}/${x}/${z}', values)), ['z']);
+        assert.deepEqual(arr(template('${x}/${y}/${x}/${z}').missingNames(values)), ['z']);
       });
       it('checks descriptors once per distinct name, in template order, without enumeration or get', () => {
         const calls = [];
@@ -105,7 +130,7 @@ module.exports = function apiContract(template) {
             }
           }
         );
-        assert.deepEqual(arr(template.getMissingPlaceholderNames('${x}${y}${x}', values)), ['y']);
+        assert.deepEqual(arr(template('${x}${y}${x}').missingNames(values)), ['y']);
         assert.deepEqual(calls, ['x', 'y']);
       });
       it('propagates descriptor errors unchanged', () => {
@@ -119,14 +144,14 @@ module.exports = function apiContract(template) {
           }
         );
         assert.throws(
-          () => template.getMissingPlaceholderNames('${x}', values),
+          () => template('${x}').missingNames(values),
           (e) => e === error
         );
       });
       it('does not touch a revoked values proxy for a constant', () => {
         const p = Proxy.revocable({}, {});
         p.revoke();
-        assert.deepEqual(arr(template.getMissingPlaceholderNames('constant', p.proxy)), []);
+        assert.deepEqual(arr(template('constant').missingNames(p.proxy)), []);
       });
       it('uses own enumerable properties, including shadowed methods', () => {
         const values = Object.create({ inherited: 1 });
@@ -135,27 +160,16 @@ module.exports = function apiContract(template) {
         values.hasOwnProperty = null;
         values.propertyIsEnumerable = null;
         assert.deepEqual(
-          arr(
-            template.getMissingPlaceholderNames(
-              '${inherited}${hidden}${present}${hasOwnProperty}${propertyIsEnumerable}',
-              values
-            )
-          ),
+          arr(template('${inherited}${hidden}${present}${hasOwnProperty}${propertyIsEnumerable}').missingNames(values)),
           ['inherited', 'hidden']
         );
       });
       it('accepts arrays, holes and null-prototype dictionaries', () => {
         // eslint-disable-next-line no-sparse-arrays -- Exercise a sparse input, not an explicit undefined element.
-        assert.deepEqual(arr(template.getMissingPlaceholderNames('${0}${1}${2}${length}', [0, , undefined])), [
-          '1',
-          'length'
-        ]);
+        assert.deepEqual(arr(template('${0}${1}${2}${length}').missingNames([0, , undefined])), ['1', 'length']);
         assert.deepEqual(
           arr(
-            template.getMissingPlaceholderNames(
-              '${__proto__}',
-              Object.assign(Object.create(null), JSON.parse('{"__proto__":null}'))
-            )
+            template('${__proto__}').missingNames(Object.assign(Object.create(null), JSON.parse('{"__proto__":null}')))
           ),
           []
         );
@@ -163,7 +177,7 @@ module.exports = function apiContract(template) {
       it('does not confuse supplied empty/falsy values with absent names', () => {
         assert.deepEqual(
           arr(
-            template.getMissingPlaceholderNames('${a}${b}${c}${d}${e}', {
+            template('${a}${b}${c}${d}${e}').missingNames({
               a: null,
               b: undefined,
               c: '',
@@ -176,72 +190,11 @@ module.exports = function apiContract(template) {
       });
       for (const values of [undefined, null, 0, false, 'text', Symbol('x'), 1n, () => {}]) {
         it('treats non-object inspection input as absent ' + typeof values, () => {
-          assert.deepEqual(arr(template.getMissingPlaceholderNames('${b}${a}${b}', values)), ['b', 'a']);
-        });
-      }
-      for (const helper of ['getPlaceholderNames', 'getMissingPlaceholderNames']) {
-        const call = (text, options) =>
-          helper === 'getPlaceholderNames' ? template[helper](text, options) : template[helper](text, {}, options);
-        for (const bad of [42, false, {}, [], Symbol('x'), new String('x'), () => {}]) {
-          it(helper + ' rejects invalid text ' + typeof bad, () => typeError(() => call(bad)));
-        }
-        for (const bad of [42, false, 'x', [], Symbol('x'), () => {}]) {
-          it(helper + ' rejects invalid options ' + typeof bad, () => typeError(() => call('', bad)));
-        }
-        for (const key of ['startTag', 'endTag']) {
-          for (const bad of ['', null, 42, false, {}, [], Symbol('x'), 1n, new String('x')]) {
-            it(helper + ' rejects invalid ' + key + ' ' + typeof bad, () =>
-              typeError(() => call(null, { [key]: bad }))
-            );
-          }
-        }
-        it(helper + ' ignores rendering-only option getters', () => {
-          const options = {
-            startTag: '[',
-            endTag: ']',
-            get returnAsFragments() {
-              throw new Error('flag');
-            },
-            get missing() {
-              throw new Error('policy');
-            }
-          };
-          assert.deepEqual(arr(call('[x]', options)), ['x']);
-        });
-        it(helper + ' snapshots delimiter options once and propagates errors', () => {
-          const calls = [];
-          const options = {
-            get startTag() {
-              calls.push('start');
-              return '[';
-            },
-            get endTag() {
-              calls.push('end');
-              return ']';
-            }
-          };
-          assert.deepEqual(arr(call('[x]', options)), ['x']);
-          assert.deepEqual(calls, ['start', 'end']);
-          for (const key of ['startTag', 'endTag']) {
-            const error = new Error(key);
-            assert.throws(
-              () =>
-                call('', {
-                  get [key]() {
-                    throw error;
-                  }
-                }),
-              (e) => e === error
-            );
-          }
-        });
-        it(helper + ' accepts null and inherited delimiter options', () => {
-          assert.deepEqual(arr(call('${x}', null)), ['x']);
-          assert.deepEqual(arr(call('[x]', Object.create({ startTag: '[', endTag: ']' }))), ['x']);
-          assert.deepEqual(arr(call('[x]', Object.assign(Object.create(null), { startTag: '[', endTag: ']' }))), ['x']);
+          assert.deepEqual(arr(template('${b}${a}${b}').missingNames(values)), ['b', 'a']);
         });
       }
     });
+
     describe('missing policies', function () {
       for (const bad of [
         '',
@@ -601,10 +554,8 @@ module.exports = function apiContract(template) {
         assert.equal(calls, 2);
       });
       it('does not require method this binding', () => {
-        const { render, getPlaceholderNames, getMissingPlaceholderNames } = template;
+        const { render } = template;
         assert.equal(render('${x}', { x: 'X' }), 'X');
-        assert.deepEqual(arr(getPlaceholderNames('${x}')), ['x']);
-        assert.deepEqual(arr(getMissingPlaceholderNames('${x}', {})), ['x']);
       });
       it('propagates compile and user errors', () => {
         typeError(() => template.render(1, {}));

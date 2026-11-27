@@ -102,6 +102,7 @@ for (const [label, args, check] of [
     const packed = path.join(project.dir, 'artifacts', filename);
     assert.deepEqual(calls[3], ['run', check, '--', '--tarball', packed]);
     assert.ok(calls[1].includes('--ignore-scripts'), 'the explicit build must not recurse through prepack');
+    assert.equal(calls[1][1], path.join(project.dir, 'package'), 'pack the generated consumer, not the private root');
     const staging = calls[1][calls[1].indexOf('--pack-destination') + 1];
     assert.equal(fs.existsSync(staging), false, 'pack staging must be removed');
     assert.equal(fs.readFileSync(packed, 'utf8'), 'fixture candidate bytes');

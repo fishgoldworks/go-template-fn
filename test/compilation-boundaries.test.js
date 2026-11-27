@@ -6,7 +6,7 @@ const entries = require('./helpers/entries')();
 
 // Expectations are explicit public outputs, not a second copy of the scanner.
 function grammar(template, text, options, names, values, fragments, preserved) {
-  const discovered = template.getPlaceholderNames(text, options);
+  const discovered = template(text, options).placeholderNames;
   assert.ok(Array.isArray(discovered));
   assert.deepEqual(Array.from(discovered), names);
   for (const missing of ['empty', 'preserve', 'throw']) {
@@ -24,8 +24,8 @@ for (const [label, template] of entries) {
     const calls = [
       ['compiler', (text, options) => template(text, options)({ x: 'X' }), 'X'],
       ['one-shot', (text, options) => template.render(text, { x: 'X' }, options), 'X'],
-      ['names', (text, options) => template.getPlaceholderNames(text, options), ['x']],
-      ['missing names', (text, options) => template.getMissingPlaceholderNames(text, {}, options), ['x']]
+      ['names', (text, options) => template(text, options).placeholderNames, ['x']],
+      ['missing names', (text, options) => template(text, options).missingNames({}), ['x']]
     ];
 
     for (const [name, call, expected] of calls) {
@@ -76,7 +76,7 @@ for (const [label, template] of entries) {
         get startTag() {
           calls.push('start');
           assert.equal(template('${x}')({ x: 'inner' }), 'inner');
-          assert.deepEqual(Array.from(template.getPlaceholderNames('| y |', { startTag: '|', endTag: '|' })), ['y']);
+          assert.deepEqual(Array.from(template('| y |', { startTag: '|', endTag: '|' }).placeholderNames), ['y']);
           return '[[';
         },
         get endTag() {
@@ -103,16 +103,16 @@ for (const [label, template] of entries) {
       let nested;
       const options = {
         get startTag() {
-          nested = template.getPlaceholderNames('${inner}/${inner}');
+          nested = template('${inner}/${inner}').placeholderNames;
           return '[';
         },
         endTag: ']'
       };
-      const outer = template.getPlaceholderNames('[outer]/[outer]', options);
+      const outer = template('[outer]/[outer]', options).placeholderNames;
       nested.push('changed');
       assert.deepEqual(Array.from(outer), ['outer']);
       outer.length = 0;
-      assert.deepEqual(Array.from(template.getPlaceholderNames('[outer]', options)), ['outer']);
+      assert.deepEqual(Array.from(template('[outer]', options).placeholderNames), ['outer']);
       assert.deepEqual(Array.from(nested), ['inner']);
     });
 
@@ -148,7 +148,7 @@ for (const [label, template] of entries) {
       };
       const options = Object.assign(Object.create(prototype), { open: '[', close: ']' });
       assert.equal(template('[x]', options)({ x: 'X' }), 'X');
-      assert.deepEqual(Array.from(template.getPlaceholderNames('[x]', options)), ['x']);
+      assert.deepEqual(Array.from(template('[x]', options).placeholderNames), ['x']);
       assert.equal(receivers.length, 4);
       assert.ok(receivers.every((receiver) => receiver === options));
     });

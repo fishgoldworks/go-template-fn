@@ -13,6 +13,7 @@ test('HTML preserves every API fragment and rewrites relative document navigatio
   assert.ok(html.includes('<table>'));
   assert.ok(html.includes('<pre><code'));
 });
+
 test('HTML code examples escape markup and preserve duplicate heading targets', () => {
   const html = render('# Example\n\n## API\n\n## API\n\n```html\n<script>example</script>\n```\n');
   assert.ok(html.includes('id="api-1"'));

@@ -1,9 +1,9 @@
 import template from 'go-template-fn';
-import { render, getPlaceholderNames } from 'go-template-fn';
+import { render } from 'go-template-fn';
 const greet = template<{ name: string }>('Hello ${name}', { missing: 'throw' });
 const greeting: string = greet({ name: 'Ada' });
 const fragments: unknown[] = render('${x}', { x: 7 }, { returnAsFragments: true });
-if (greeting !== 'Hello Ada' || fragments[0] !== 7 || getPlaceholderNames('${ x }')[0] !== 'x')
+if (greeting !== 'Hello Ada' || fragments[0] !== 7 || template('${ x }').placeholderNames[0] !== 'x')
   throw Error('CommonJS TypeScript consumer failed');
 if (false) {
   // @ts-expect-error Checked values are required.
