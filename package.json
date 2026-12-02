@@ -1,7 +1,7 @@
 {
   "name": "go-template-fn",
   "version": "2.0.0",
-  "description": "Compile templates with literal placeholders into reusable renderers that return strings or raw fragments.",
+  "description": "Render text templates with named placeholders, returning a string or an array of text and raw values.",
   "license": "MIT",
   "author": {
     "name": "fishgoldworks",

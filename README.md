@@ -1,6 +1,6 @@
 # Go Template
 
-**Compile templates with literal placeholders into reusable renderers that return strings or raw fragments.**
+**Render text templates with named placeholders, returning a string or an array of text and raw values.**
 
 [![Source line coverage](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)](#development)
 [![Documentation](https://img.shields.io/badge/docs-100%25-brightgreen.svg)](docs/API.md)
@@ -8,9 +8,9 @@
 - **Version:** [2.0.0](CHANGELOG.md)
 - **Licence:** [MIT](LICENSE.md)
 
-Compile a template once with [`template`](docs/API.md#templatetext-options), then call the [returned renderer](docs/API.md#renderervalues) with different values. Placeholders are literal property names, and output can be a string or a fresh array of raw fragments.
+Use [`render()`](docs/API.md#templaterendertext-values-options) for a single result, or [`template()`](docs/API.md#templatetext-options) to compile once and [render with different values](docs/API.md#renderervalues). Placeholder names match property names literally.
 
-Use [`render`](docs/API.md#templaterendertext-values-options) for a single render. Read [`renderer.placeholderNames`](docs/API.md#rendererplaceholdernames) to list the compiled names and call [`renderer.findMissingNames(values)`](docs/API.md#rendererfindmissingnamesvalues) to find which names are absent from a sample values object.
+Read [`renderer.placeholderNames`](docs/API.md#rendererplaceholdernames) to list the compiled names and call [`renderer.findMissingNames(values)`](docs/API.md#rendererfindmissingnamesvalues) to find which names are absent from a sample values object.
 
 No runtime dependencies. TypeScript declarations included.
 
