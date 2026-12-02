@@ -17,7 +17,7 @@ it('inspection reuses compiled names without scanning text or constructing a ren
     var renderer = module.exports('long literal \${x}'.repeat(10000) + ' / \${y}');
     String.prototype.indexOf = function () { throw Error('Inspection scanned the template'); };
     String.prototype.substring = function () { throw Error('Inspection built a rendering plan'); };
-    JSON.stringify([renderer.placeholderNames, renderer.missingNames({ x: undefined }), renderer.missingNames({ y: 1 })]);
+    JSON.stringify([renderer.placeholderNames, renderer.findMissingNames({ x: undefined }), renderer.findMissingNames({ y: 1 })]);
   `);
 
   assert.deepEqual(JSON.parse(actual), [['x', 'y'], ['y'], ['x']]);
@@ -27,7 +27,7 @@ it('one-shot rendering does not attach inspection metadata', () => {
   const actual = inFreshRealm(`
     var defineProperty = Object.defineProperty;
     Object.defineProperty = function (target, key, descriptor) {
-      if (key === 'placeholderNames' || key === 'missingNames') throw Error('One-shot rendering attached metadata');
+      if (key === 'placeholderNames' || key === 'findMissingNames') throw Error('One-shot rendering attached metadata');
       return defineProperty(target, key, descriptor);
     };
     module.exports.render('Hi \${name}', { name: 'Ari' });

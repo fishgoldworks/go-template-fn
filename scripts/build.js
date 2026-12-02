@@ -14,6 +14,7 @@ async function bundle(root, output) {
   const licence = nativeFs.readFileSync(path.join(root, 'LICENSE.md'), 'utf8').replace(/\r\n/g, '\n').trim();
   const compiler = webpack({
     mode: 'none',
+    devtool: 'source-map',
     context: root,
     entry: './index.js',
     target: ['web', 'es2015'],
@@ -23,7 +24,13 @@ async function bundle(root, output) {
         raw: true
       })
     ],
-    output: { path: output, filename: NAME + '.js', library: { name: 'template', type: 'umd' }, globalObject: 'this' }
+    output: {
+      path: output,
+      filename: NAME + '.js',
+      library: { name: 'template', type: 'umd' },
+      globalObject: 'this',
+      devtoolNamespace: metadata.name
+    }
   });
   let failure;
   let failed = false;
@@ -54,6 +61,7 @@ async function bundle(root, output) {
 }
 function minify(output, fs, minifier) {
   const readable = fs.readFileSync(path.join(output, NAME + '.js'), 'utf8');
+  const readableMap = fs.readFileSync(path.join(output, NAME + '.js.map'), 'utf8');
   const result = minifier(
     { [NAME + '.js']: readable },
     {
@@ -62,7 +70,7 @@ function minify(output, fs, minifier) {
       mangle: { properties: false },
       keep_fnames: true,
       output: { comments: /Copyright|SPDX/ },
-      sourceMap: { filename: NAME + '.min.js', url: NAME + '.min.js.map', includeSources: true }
+      sourceMap: { content: readableMap, filename: NAME + '.min.js', url: NAME + '.min.js.map', includeSources: true }
     }
   );
   if (result.error) throw result.error;
@@ -83,7 +91,7 @@ function validateApi(api, expected, filename, mode) {
     api('Hi ${name}')({ name: 'Ada' }) !== 'Hi Ada' ||
     api.render('${x}/${x}', { x: 'X' }) !== 'X/X' ||
     api('${x}/${y}/${x}').placeholderNames.join(',') !== 'x,y' ||
-    api('${x}/${y}').missingNames({ x: 1 }).join(',') !== 'y'
+    api('${x}/${y}').findMissingNames({ x: 1 }).join(',') !== 'y'
   )
     throw Error(`${filename} (${mode}) failed the template API contract.`);
 }

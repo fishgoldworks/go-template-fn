@@ -138,7 +138,9 @@ test('minification waits for the asynchronous compiler close callback', { timeou
   const build = loadBuild((config) => ({
     run(done) {
       // A stand-in compiler product for reaching the minifier boundary only.
-      fs.writeFileSync(path.join(config.output.path, config.output.filename), 'test-only output');
+      const bundle = path.join(config.output.path, config.output.filename);
+      fs.writeFileSync(bundle, 'test-only output');
+      fs.writeFileSync(bundle + '.map', '{}');
       setImmediate(() => done(null, { hasErrors: () => false }));
     },
     close(done) {

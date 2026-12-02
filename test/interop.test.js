@@ -8,10 +8,10 @@ const { pathToFileURL } = require('node:url');
 function assertApi(template) {
   assert.equal(template.render('${x}', { x: 'X' }), 'X');
   assert.deepEqual(Array.from(template('${x}${y}${x}').placeholderNames), ['x', 'y']);
-  assert.deepEqual(Array.from(template('${x}${y}').missingNames({ x: undefined })), ['y']);
-  assert.equal(template('${ x }', { missing: 'preserve' })({}), '${ x }');
+  assert.deepEqual(Array.from(template('${x}${y}').findMissingNames({ x: undefined })), ['y']);
+  assert.equal(template('${ x }', { resolveMissing: (_name, placeholder) => placeholder })({}), '${ x }');
   assert.throws(
-    () => template('${x}', { missing: 'throw' })({}),
+    () => template('${x}', { requiredNames: 'all' })({}),
     (e) => e.code === 'ERR_TEMPLATE_MISSING_VALUE' && e.placeholderName === 'x'
   );
 }
@@ -33,7 +33,7 @@ for (const file of ['go-template-fn.js', 'go-template-fn.min.js']) {
     vm.runInNewContext(source, { define }, { timeout: 1000 });
     assert.equal(result('${x}/${x}')({ x: 'X' }), 'X/X');
     assertApi(result);
-    assert.deepEqual(Array.from(result('${x}', { returnAsFragments: true })({ x: 7 })), [7]);
+    assert.deepEqual(Array.from(result('${x}', { outputMode: 'fragments' })({ x: 7 })), [7]);
   });
   it(file + ' supports exports-only UMD hosts', function () {
     const exports = {};

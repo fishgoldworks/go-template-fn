@@ -75,6 +75,7 @@ module.exports = function checkDocumentation(readme, reference, root) {
       'Contents',
       'Installation',
       'Usage',
+      'Common tasks',
       'API summary',
       'Behaviour',
       'TypeScript',

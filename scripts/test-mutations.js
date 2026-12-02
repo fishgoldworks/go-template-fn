@@ -13,12 +13,26 @@ const source = fs.readFileSync(path.join(root, 'src/template.js'), 'utf8');
 const mutations = [
   [
     'drop exact preserved marker spacing',
-    'preserveMarkers ? strTemplate.substring(start, end + endTag.length) : null',
-    'preserveMarkers ? startTag + name + endTag : null'
+    'parts.push(strTemplate.substring(start, end + endTag.length))',
+    'parts.push(startTag + name + endTag)'
   ],
-  ['accept invalid missing policies', 'missing !== "empty" && missing !== "preserve" && missing !== "throw"', 'false'],
-  ['ignore throw policy', 'missing === "throw") return createThrowingRenderer', 'false) return createThrowingRenderer'],
-  ['ignore preserve policy during parsing', 'start, config.missing === "preserve")', 'start, false)'],
+  [
+    'accept invalid missing resolvers',
+    'resolveMissing !== undefined && typeof resolveMissing !== "string" && typeof resolveMissing !== "function"',
+    'false'
+  ],
+  ['ignore missing resolver callbacks', 'if (parsed.occurrences) {', 'if (false) {'],
+  [
+    'ignore literal replacements',
+    'var replacement = resolveMissing === undefined ? null : resolveMissing;',
+    'var replacement = null;'
+  ],
+  ['ignore retired output flag', 'if ("returnAsFragments" in options) {', 'if (false) {'],
+  [
+    'resolve repeated missing names out of order',
+    'var occurrence = occurrences[i];',
+    'var occurrence = occurrences[occurrences.length - 1 - i];'
+  ],
   [
     'expose the mutable internal names',
     'namesDescriptor.get = function () { return names.slice(); }',
@@ -26,6 +40,11 @@ const mutations = [
   ],
   ['reverse discovered name order', 'names.push(entries[i].name)', 'names.unshift(entries[i].name)'],
   ['return all names as missing', '!propertyIsEnumerable.call(values, names[i])', 'true'],
+  [
+    'missing inspection accepts invalid values',
+    'throw new TypeError("template: findMissingNames values must be an object");',
+    'return names.slice();'
+  ],
   [
     'missing inspection reads values instead of descriptors',
     '!propertyIsEnumerable.call(values, names[i])',
@@ -38,9 +57,10 @@ const mutations = [
   ],
   [
     'strict treats supplied undefined as absent',
-    '!propertyIsEnumerable.call(values, entry.name)) throw',
-    '(!propertyIsEnumerable.call(values, entry.name) || values[entry.name] === undefined)) throw'
+    'hasValues && propertyIsEnumerable.call(values, name) ? values[name] : MISSING_VALUE',
+    'hasValues && propertyIsEnumerable.call(values, name) && values[name] !== undefined ? values[name] : MISSING_VALUE'
   ],
+  ['ignore required placeholders', 'throw missingValueError(name);', 'fragments[position] = null;'],
   ['strict loses stable error code', 'error.code = "ERR_TEMPLATE_MISSING_VALUE"', 'error.code = "WRONG_CODE"'],
   ['strict loses structured placeholder name', 'error.placeholderName = name', 'error.placeholderName = "wrong"'],
   [
@@ -48,6 +68,7 @@ const mutations = [
     'return compileTemplate(strTemplate, options, false)(values)',
     'return compileTemplate(strTemplate, undefined, false)(values)'
   ],
+  ['allow replacing the one-shot helper', 'renderDescriptor.writable = false', 'renderDescriptor.writable = true'],
   [
     'inspection ignores supplied delimiters',
     'readOptions(strTemplate, options)',
@@ -57,7 +78,7 @@ const mutations = [
   ['restart tail at zero', 'parts.push(strTemplate.substring(offset));', 'parts.push(strTemplate.substring(0));'],
   ['restore prototype-bearing dictionary', 'Object.create(null)', '{}'],
   ['admit inherited/hidden values', 'propertyIsEnumerable.call(values, entry.name)', 'entry.name in values'],
-  ['accept non-boolean fragment flags', 'typeof returnAsFragments !== "boolean"', 'false'],
+  ['accept invalid output modes', 'outputMode !== "string" && outputMode !== "fragments"', 'false'],
   ['accept empty closing delimiter', 'typeof endTag !== "string" || endTag.length === 0', 'typeof endTag !== "string"'],
   [
     'accept empty opening delimiter',

@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { SourceMap } = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
 const { build } = require('./build.js');
@@ -31,23 +32,32 @@ async function fixture(action) {
 function previous(root) {
   assert.equal(fs.readFileSync(path.join(root, 'package/previous.txt'), 'utf8'), 'previous valid release');
 }
-test('complete build creates executable bundles and a map of the readable bundle', () =>
+test('both executable browser bundles map the required-value error to its original source', () =>
   fixture(async (root) => {
     await build({ root });
     assert.deepEqual(
       fs.readdirSync(path.join(root, 'package/dist')).sort(),
-      [name + '.js', name + '.min.js', name + '.min.js.map'].sort()
+      [name + '.js', name + '.js.map', name + '.min.js', name + '.min.js.map'].sort()
     );
     const source = require(path.join(root, 'index.js'));
+    const helper = 'function missingValueError(';
+    const originalLines = fs.readFileSync(path.join(root, 'src/template.js'), 'utf8').split('\n');
+    const originalLine = originalLines.findIndex((line) => line.startsWith(helper));
+    assert.notEqual(originalLine, -1);
     for (const suffix of ['.js', '.min.js']) {
-      const api = require(path.join(root, 'package/dist', name + suffix));
+      const bundle = path.join(root, 'package/dist', name + suffix);
+      const api = require(bundle);
       assert.equal(typeof api, typeof source);
       assert.deepEqual(Object.keys(api), Object.keys(source));
+      const lines = fs.readFileSync(bundle, 'utf8').split('\n');
+      const line = lines.findIndex((text) => text.includes(helper));
+      assert.notEqual(line, -1);
+      const column = lines[line].indexOf(helper) + 'function '.length;
+      const map = new SourceMap(JSON.parse(fs.readFileSync(bundle + '.map', 'utf8')));
+      const position = map.findEntry(line, column);
+      assert.match(position.originalSource, /\/src\/template\.js$/);
+      assert.equal(position.originalLine, originalLine);
     }
-    const readable = fs.readFileSync(path.join(root, 'package/dist', name + '.js'), 'utf8');
-    const map = JSON.parse(fs.readFileSync(path.join(root, 'package/dist', name + '.min.js.map'), 'utf8'));
-    assert.ok(map.sourcesContent.includes(readable));
-    assert.equal(map.file, name + '.min.js');
   }));
 test('bundle failure preserves the previous release and stops minification', () =>
   fixture(async (root) => {
@@ -244,14 +254,65 @@ test('source-map content accepts checkout line endings but rejects changed sourc
         minify(input, options) {
           const result = require('terser').minify_sync(input, options);
           const map = JSON.parse(result.map);
-          map.sourcesContent[0] += '\nchanged embedded source';
+          const source = map.sources.findIndex((file) => file.endsWith('/src/template.js'));
+          assert.notEqual(source, -1);
+          map.sourcesContent[source] += '\nchanged embedded source';
           result.map = JSON.stringify(map);
           return result;
         }
       }),
-      /source map/i
+      /Source map content does not match src\/template\.js/
     );
     assert.deepEqual(fs.readFileSync(path.join(root, 'package/dist', name + '.js')), before);
+  }));
+
+test('a minified map without the readable map as input cannot replace the previous package', () =>
+  fixture(async (root) => {
+    await assert.rejects(
+      build({
+        root,
+        minify(input, options) {
+          return require('terser').minify_sync(input, {
+            ...options,
+            sourceMap: { ...options.sourceMap, content: null }
+          });
+        }
+      }),
+      /Source map omits index\.js: go-template-fn\.min\.js\.map/
+    );
+    previous(root);
+  }));
+
+test('malformed and out-of-bounds source-map segments preserve the previous package', () =>
+  fixture(async (root) => {
+    // ggggE encodes a coordinate larger than any of the bundle's source ranges.
+    for (const [mappings, error] of [
+      [(current) => current + ',AA', /Invalid source map segment length/],
+      [(current) => current + ',g', /Unterminated source map VLQ/],
+      [() => 'ggggggE', /Source map VLQ exceeds 32 bits/],
+      [(_current, code) => ';'.repeat(code.split('\n').length) + 'A', /Generated source map line out of bounds/],
+      [() => 'ggggE', /Generated source map column out of bounds/],
+      [() => 'AggggEAA', /Source map source index out of bounds/],
+      [() => 'AAggggEA', /Original source map line out of bounds/],
+      [() => 'AAAggggE', /Original source map column out of bounds/],
+      [() => 'AAAAggggE', /Source map name index out of bounds/],
+      [() => 'A', /Source map has no mapping for index\.js/]
+    ]) {
+      await assert.rejects(
+        build({
+          root,
+          minify(input, options) {
+            const result = require('terser').minify_sync(input, options);
+            const map = JSON.parse(result.map);
+            map.mappings = mappings(map.mappings, result.code);
+            result.map = JSON.stringify(map);
+            return result;
+          }
+        }),
+        error
+      );
+      previous(root);
+    }
   }));
 
 for (const failure of [undefined, null, false, 0, '']) {

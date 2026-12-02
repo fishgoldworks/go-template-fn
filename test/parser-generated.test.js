@@ -11,7 +11,7 @@ values['x${y'] = 'nested';
 function check(text, startTag, endTag) {
   const expected = reference(text, values, startTag, endTag);
   for (const [name, template] of entries) {
-    const actual = template(text, { startTag, endTag, returnAsFragments: true })(values);
+    const actual = template(text, { startTag, endTag, outputMode: 'fragments' })(values);
     assert.ok(Array.isArray(actual), name + ' did not return fragments');
     assert.deepEqual(Array.from(actual), expected, name + ': ' + JSON.stringify({ text, startTag, endTag }));
     assert.equal(template(text, { startTag, endTag })(values), expected.join(''), name + ': ' + JSON.stringify(text));

@@ -9,7 +9,7 @@ This guide owns contributor and release procedures and records repository-specif
 standards are consulted as references; the playbook is not an installed dependency.
 The [package manifest](package.json) owns command composition and exact dependency pins.
 
-Use Node.js 22.16 or newer for contributor commands. Install dependencies with `npm ci`, then run `npm run verify` for the complete non-browser gate. The package has no runtime dependencies; source retains ES5 syntax and browser bundles retain their ES2015 Webpack wrapper.
+Use Node.js 22.16.0 or later within 22.x, or Node.js 24 or later, for contributor commands. CI reads the primary contributor pin from [`.nvmrc`](.nvmrc) and separately checks the 22.16.0 floor. Install dependencies with `npm ci`, then run `npm run verify` for the complete non-browser gate. The package has no runtime dependencies. Source retains ES5 syntax and browser bundles retain their ES2015 Webpack wrapper.
 
 ## Native capability inventory
 
@@ -68,7 +68,9 @@ consumers separately; simulated absence alone makes no historical-browser claim.
   and pure-getter assumptions are disabled, and function names are retained. Build-failure
   fixtures and real browsers exercise the resulting artefacts.
   Consumer minifiers must also preserve the strict checks needed for `document.all`.
-  The [artefact contract](scripts/artifact-contract.js) checks meaningful compression, source-map content and complete licence notices.
+  Both browser bundles ship with source maps. Terser composes Webpack's map so the
+  minified bundle maps back to the original source. The [artefact contract](scripts/artifact-contract.js)
+  checks map references, mapping positions, embedded source, meaningful compression and complete licence notices.
 - TypeScript checks strict Node16, browser-global and exact-optional configurations;
   installed-package TypeScript consumers are compiled and executed.
 - markdown-it renders the optional `docs:html` output from `docs/API.md`, preserving
@@ -93,11 +95,10 @@ helper entry points, browser bundles and consumer documents. Keep consumer-only 
 of the development manifest; generated consumer files are never edited by hand.
 
 The root compiler remains callable in CommonJS and is the default ES module export.
-The focused `go-template-fn/render` subpath returns the callable helper in CommonJS
-and supplies both default and named ES module exports. All forms preserve the
-original function identity. Reassigning the attached helper changes only reads
-of that property. The generated root ES module and focused entry points resolve
-the original bindings captured by the shared engine.
+Its `render` property is read-only. The `go-template-fn/template` and `go-template-fn/render`
+subpaths return callable functions in CommonJS and supply default and named ES module
+exports. The generated root ES module and focused entry points share the function
+identities captured by the runtime.
 
 The explicit `files` allowlist and installed-tarball inventory checks guard the generated
 layout. Installed-package checks compare every non-manifest payload file byte-for-byte
@@ -112,7 +113,7 @@ packages. A passing content check does not replace the normal build/release gate
 tests, scripts, benchmarks, maintainer docs and release artefacts are excluded from npm.
 
 CommonJS consumers target Node.js 8.0.0 and newer; native default/named ESM imports target
-Node.js 14.13.0 and newer, or Node.js 12.20.0+ within 12.x. Development tools require Node.js 22.16 or newer. The alternate
+Node.js 14.13.0 and newer, or Node.js 12.20.0+ within 12.x. Development tools require Node.js 22.16.0 or later within 22.x, or Node.js 24 or later. The alternate
 runtime variables `TEMPLATE_RUNTIME_NODE` and `TEMPLATE_ESM_NODE` select executables for
 installed-package compatibility checks. Use the declared minimum versions, including
 minor/patch versions, and pass the same tarball to each check.
@@ -344,11 +345,13 @@ TypeScript 4.3.5 preserves generic renderer arguments, optional values and one-s
 Run `npm run test:types -- --compiler /path/to/typescript/lib/tsc.js --package /path/to/installed/go-template-fn` to check an external compiler against a built or installed package. The default uses the pinned development compiler. The same inference and rejection fixtures are reused for the supported minimum (4.3.5), the pinned 5.8.3 compiler and TypeScript 6.0.3; CI checks the exact candidate tarball with all three. TypeScript 6 retains explicit `undefined` in optional parameter tuples, so fixtures describe that accepted input explicitly. Its deprecated global/legacy resolution modes remain intentional compatibility checks; only their deprecation diagnostic is acknowledged in that compiler. Legacy checks adapt fixture extensions and import syntax only where needed. Node16/NodeNext, Bundler and exact optional properties remain enabled in the configurations that support them.
 
 The default type target is the generated `package/`; `--package` selects an exact installed
-consumer package. Subpath fixtures check `render` with callable CommonJS imports,
+consumer package. Subpath fixtures check `template` and `render` with callable CommonJS imports,
 default and named ES module imports, identity, overloads and invalid-input rejection. They
 use ES5 without DOM declarations, strict indexed access and isolated modules; modern
 compilers also use verbatim module syntax and Bundler resolution. Emitted consumers run
 on `TEMPLATE_RUNTIME_NODE` and `TEMPLATE_ESM_NODE` when supplied. TypeScript 4.3 emits the
 ES import syntax as CommonJS and tests both interop settings where supported.
+The resolver fixtures exercise direct forwarding and check rejection of explicit object
+receivers with `strictNullChecks` disabled.
 `npm run test:types:runtime` repeats the executable portion with the same package and
 compiler options, including the root import regressions.

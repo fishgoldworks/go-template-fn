@@ -23,11 +23,15 @@ entries.forEach(function (template) {
   assert.strictEqual(template('Hello ${name}')({ name: 'Ada' }), 'Hello Ada');
   assert.strictEqual(template.render('${x}/${x}', { x: 'X' }), 'X/X');
   assert.deepStrictEqual(Array.from(template('${x}/${y}/${x}').placeholderNames), ['x', 'y']);
-  assert.deepStrictEqual(Array.from(template('${x}/${y}').missingNames({ x: undefined })), ['y']);
-  assert.strictEqual(template('${ x }', { missing: 'preserve' })({}), '${ x }');
+  assert.deepStrictEqual(Array.from(template('${x}/${y}').findMissingNames({ x: undefined })), ['y']);
+  assert.strictEqual(template('${ x }', { resolveMissing: (_name, placeholder) => placeholder })({}), '${ x }');
+  assert.strictEqual(
+    template.render('${ x }/${y}', { y: 0 }, { requiredNames: ['y'], resolveMissing: 'none' }),
+    'none/0'
+  );
   assert.throws(
     function () {
-      template('${x}', { missing: 'throw' })({});
+      template('${x}', { requiredNames: 'all' })({});
     },
     function (error) {
       return error.code === 'ERR_TEMPLATE_MISSING_VALUE' && error.placeholderName === 'x';
@@ -46,7 +50,7 @@ entries.forEach(function (template) {
       return 'value';
     }
   };
-  const fragments = template('${x}', { returnAsFragments: true });
+  const fragments = template('${x}', { outputMode: 'fragments' });
   assert.strictEqual(fragments({ x: raw })[0], raw);
   assert.notStrictEqual(fragments({ x: raw }), fragments({ x: raw }));
   assert.strictEqual(template('${x}/${x}')({ x: raw }), 'value/value');
@@ -64,7 +68,7 @@ entries.forEach(function (template) {
   dangerous.constructor = 'key';
   assert.strictEqual(template('${__proto__}/${constructor}')(dangerous), 'safe/key');
   assert.strictEqual(template('${x}')(Object.create({ x: 'inherited' })), '');
-  const empty = template('literal', { returnAsFragments: true });
+  const empty = template('literal', { outputMode: 'fragments' });
   const first = empty();
   first[0] = 'changed';
   assert.deepStrictEqual(Array.from(empty()), ['literal']);
@@ -91,7 +95,7 @@ entries.forEach(function (template) {
     strings.forEach(function (text) {
       const expected = reference(text, { x: 7 }, tags[0], tags[1]);
       assert.deepStrictEqual(
-        Array.from(template(text, { startTag: tags[0], endTag: tags[1], returnAsFragments: true })({ x: 7 })),
+        Array.from(template(text, { startTag: tags[0], endTag: tags[1], outputMode: 'fragments' })({ x: 7 })),
         expected
       );
       assert.strictEqual(template(text, { startTag: tags[0], endTag: tags[1] })({ x: 7 }), expected.join(''));

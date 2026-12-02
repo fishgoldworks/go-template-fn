@@ -47,7 +47,7 @@ it('does not copy fragment arrays for absent-input general string rendering', fu
   assert.equal(context.copies, 0);
 });
 it('still copies raw fragments on each render', function () {
-  const context = fixture('${a}/${a}', { returnAsFragments: true });
+  const context = fixture('${a}/${a}', { outputMode: 'fragments' });
   vm.runInContext("var first = render({a:'A'}); var second = render();", context);
   assert.notEqual(context.first, context.second);
   assert.deepEqual(Array.from(context.first), ['A', '/', 'A']);

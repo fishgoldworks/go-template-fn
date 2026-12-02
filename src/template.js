@@ -9,12 +9,14 @@
 var DEFAULT_START_TAG = '${';
 var DEFAULT_END_TAG = '}';
 var propertyIsEnumerable = Object.prototype.propertyIsEnumerable;
+var MISSING_VALUE = {};
 // Private, read-only by convention; never passed to user code or returned publicly.
 var DEFAULT_OPTIONS = {
   startTag: DEFAULT_START_TAG,
   endTag: DEFAULT_END_TAG,
-  returnAsFragments: false,
-  missing: 'empty'
+  outputMode: 'string',
+  requiredNames: undefined,
+  resolveMissing: undefined
 };
 
 /**
@@ -25,12 +27,13 @@ var DEFAULT_OPTIONS = {
  * @param {Object|null} [options] Non-array compilation options. Recognised properties are read once, including inherited properties; unknown properties are ignored.
  * @param {string} [options.startTag="${"] Nonempty literal opening delimiter.
  * @param {string} [options.endTag="}"] Nonempty literal closing delimiter.
- * @param {boolean} [options.returnAsFragments=false] If `true`, the renderer returns a fresh array of raw values instead of a string.
- * @param {"empty"|"preserve"|"throw"} [options.missing="empty"] Policy for absent own enumerable properties. Supplied `null` and `undefined` properties are present.
- * @returns {Function} A reusable `renderer(values?)` that returns a string by default or a fresh raw-fragment array when `returnAsFragments` is `true`. Compilation does not read any values.
+ * @param {"string"|"fragments"} [options.outputMode="string"] Output format selected at compilation.
+ * @param {string|string[]} [options.requiredNames] Use `"all"` or a list of exact compiled names to require supplied properties. Unknown names are rejected at compilation.
+ * @param {string|function} [options.resolveMissing] Literal replacement or synchronous resolver for absent optional names. Supplied `null` and `undefined` properties are present.
+ * @returns {Function} A reusable `renderer(values?)` that returns a string or a fresh raw-fragment array. Compilation does not read any values.
  * @throws {TypeError} If text, options or recognised option values are invalid.
  * Errors from option getters and proxy traps propagate unchanged. Missing-value and value-conversion errors occur when the renderer is called.
- * Inspect the compiled names through `renderer.placeholderNames` and `renderer.missingNames(values)`.
+ * Inspect the compiled names through `renderer.placeholderNames` and `renderer.findMissingNames(values)`.
  * @see Renderer
  * @example
  * const greet = template("Hello, ${name}");
@@ -42,7 +45,7 @@ var DEFAULT_OPTIONS = {
  * greet({ name: "Guest" });           // => "Hello, Guest"
  * @example <caption>Raw fragments</caption>
  * const greet = template("Hello, ${name}! You've turned ${age} today.", {
- *   returnAsFragments: true
+ *   outputMode: "fragments"
  * });
  * greet({ name: "Guest", age: 20 });  // => ["Hello, ", "Guest", "! You've turned ", 20, " today."]
  * @example <caption>List the distinct names in template order</caption>
@@ -50,7 +53,7 @@ var DEFAULT_OPTIONS = {
  * greet.placeholderNames;         // => ["name", "id"]
  * @example <caption>Check incomplete values before rendering</caption>
  * const greet = template("Hello, ${name}. Order ${id}.");
- * greet.missingNames({ name: "Visitor" }); // => ["id"]
+ * greet.findMissingNames({ name: "Visitor" }); // => ["id"]
  * @since 1.0.0
  * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#templatetext-options
  */
@@ -64,11 +67,13 @@ function compileTemplate(strTemplate, options, withInspection) {
   var parsed, renderer;
 
   if (start === -1) {
-    renderer = config.returnAsFragments
-      ? createConstantFragments(strTemplate == null ? [] : [strTemplate])
-      : createConstantString(strTemplate == null ? '' : strTemplate);
+    checkRequiredNames(config.requiredNames);
+    renderer =
+      config.outputMode === 'fragments'
+        ? createConstantFragments(strTemplate == null ? [] : [strTemplate])
+        : createConstantString(strTemplate == null ? '' : strTemplate);
   } else {
-    parsed = parseTemplate(strTemplate, config.startTag, config.endTag, start, config.missing === 'preserve');
+    parsed = parseTemplate(strTemplate, start, config);
     renderer = selectRenderer(parsed, config);
   }
 
@@ -79,16 +84,18 @@ function selectRenderer(parsed, config) {
   var parts = parsed.parts;
   var entries = parsed.entries;
   var placeholderCount = parsed.placeholderCount;
-  var returnAsFragments = config.returnAsFragments;
-  var missing = config.missing;
+  var returnAsFragments = config.outputMode === 'fragments';
 
   if (entries.length === 0) {
     return returnAsFragments ? createConstantFragments(parts) : createConstantString(parts.join(''));
   }
 
-  // Select non-default policies at compile time; the default hot paths are unchanged.
-  if (missing === 'throw') return createThrowingRenderer(parts, entries, returnAsFragments);
-  if (missing === 'preserve') return createGeneralRenderer(parts, entries, returnAsFragments);
+  if (parsed.occurrences) {
+    var resolver = typeof config.resolveMissing === 'function' ? config.resolveMissing : undefined;
+    return createResolvingRenderer(parts, parsed.occurrences, config.requiredNames, resolver, returnAsFragments);
+  }
+  // The string fast paths expect nulls in the placeholder slots rather than fixed replacements.
+  if (config.resolveMissing !== undefined) return createGeneralRenderer(parts, entries, returnAsFragments);
 
   if (!returnAsFragments) {
     if (placeholderCount === 1) {
@@ -118,9 +125,9 @@ function selectRenderer(parsed, config) {
  * inspect the collection. Output is not HTML-escaped or sanitised.
  * @callback Renderer
  * @param {*} [values] An object or array supplying values. Nullish inputs, primitives and functions used as the collection count as absent.
- * @returns {string|Array} The rendered string by default, or a fresh raw-fragment array when compiled with `returnAsFragments: true`. String mode converts supplied values; `null` and `undefined` contribute empty text. Fragments preserve values and object identities.
- * @throws {Error} A `MissingValueError` for the first absent name under `missing: "throw"`, with `code: "ERR_TEMPLATE_MISSING_VALUE"` and `placeholderName`.
- * @throws {TypeError} If a symbol is converted to string output. Referenced getter, proxy-trap and conversion errors propagate unchanged.
+ * @returns {string|Array} The rendered string or a fresh raw-fragment array, as selected at compilation. String mode converts resolved values; `null` and `undefined` contribute empty text. Fragments preserve values and object identities.
+ * @throws {Error} A `MissingValueError` for the first absent required name, with `code: "ERR_TEMPLATE_MISSING_VALUE"` and `placeholderName`.
+ * @throws {TypeError} If a symbol is converted to string output. Resolver, referenced getter, proxy-trap and conversion errors propagate unchanged.
  * @example
  * const greet = template("Hello ${name}!");
  * greet({ name: "Guest" });    // => "Hello Guest!"
@@ -128,9 +135,15 @@ function selectRenderer(parsed, config) {
  * @see https://github.com/fishgoldworks/go-template-fn/blob/master/docs/API.md#renderervalues
  */
 
-function parseTemplate(strTemplate, startTag, endTag, start, preserveMarkers) {
+function parseTemplate(strTemplate, start, config) {
+  var startTag = config.startTag;
+  var endTag = config.endTag;
+  var resolveMissing = config.resolveMissing;
+  var hasResolver = typeof resolveMissing === 'function';
   var parts = [];
   var entries = [];
+  var occurrences = hasResolver || config.requiredNames !== undefined ? [] : null;
+  var replacement = resolveMissing === undefined ? null : resolveMissing;
   // A null prototype makes every string, including __proto__, a data key.
   var positionsByName = Object.create(null);
   var offset = 0;
@@ -150,7 +163,14 @@ function parseTemplate(strTemplate, startTag, endTag, start, preserveMarkers) {
         entries.push({ name: name, positions: positions });
       }
       positions.push(parts.length);
-      parts.push(preserveMarkers ? strTemplate.substring(start, end + endTag.length) : null);
+      if (occurrences) {
+        occurrences.push({ name: name, position: parts.length });
+      }
+      if (hasResolver) {
+        parts.push(strTemplate.substring(start, end + endTag.length));
+      } else {
+        parts.push(replacement);
+      }
       placeholderCount++;
     }
     offset = end + endTag.length;
@@ -162,7 +182,8 @@ function parseTemplate(strTemplate, startTag, endTag, start, preserveMarkers) {
     parts.push(strTemplate.substring(offset));
   }
 
-  return { parts: parts, entries: entries, placeholderCount: placeholderCount };
+  checkRequiredNames(config.requiredNames, positionsByName);
+  return { parts: parts, entries: entries, placeholderCount: placeholderCount, occurrences: occurrences };
 }
 
 function readOptions(strTemplate, options) {
@@ -177,8 +198,6 @@ function readOptions(strTemplate, options) {
 
   var startTag = DEFAULT_START_TAG;
   var endTag = DEFAULT_END_TAG;
-  var returnAsFragments = false;
-  var missing = 'empty';
   var option;
 
   // Snapshot each option once, including accessor-backed options.
@@ -186,24 +205,56 @@ function readOptions(strTemplate, options) {
   if (option !== undefined) startTag = option;
   option = options.endTag;
   if (option !== undefined) endTag = option;
-  option = options.returnAsFragments;
-  if (option !== undefined) returnAsFragments = option;
-  option = options.missing;
-  if (option !== undefined) missing = option;
+  var outputMode = options.outputMode;
+  if (outputMode === undefined) outputMode = 'string';
+  var requiredNames = options.requiredNames;
+  var resolveMissing = options.resolveMissing;
+  if ('returnAsFragments' in options) {
+    throw new TypeError('template: returnAsFragments was replaced by outputMode ("string" or "fragments")');
+  }
   if (typeof startTag !== 'string' || startTag.length === 0) {
     throw new TypeError('template: startTag must be a nonempty string');
   }
   if (typeof endTag !== 'string' || endTag.length === 0) {
     throw new TypeError('template: endTag must be a nonempty string');
   }
-  if (typeof returnAsFragments !== 'boolean') {
-    throw new TypeError('template: returnAsFragments must be a boolean');
+  if (outputMode !== 'string' && outputMode !== 'fragments') {
+    throw new TypeError('template: outputMode must be "string" or "fragments"');
   }
 
-  if (missing !== 'empty' && missing !== 'preserve' && missing !== 'throw') {
-    throw new TypeError('template: missing must be "empty", "preserve", or "throw"');
+  if (resolveMissing !== undefined && typeof resolveMissing !== 'string' && typeof resolveMissing !== 'function') {
+    throw new TypeError('template: resolveMissing must be a string or a function');
   }
-  return { startTag: startTag, endTag: endTag, returnAsFragments: returnAsFragments, missing: missing };
+  return {
+    startTag: startTag,
+    endTag: endTag,
+    outputMode: outputMode,
+    requiredNames: snapshotRequiredNames(requiredNames),
+    resolveMissing: resolveMissing
+  };
+}
+
+function snapshotRequiredNames(names) {
+  if (names === undefined || names === 'all') return names;
+  if (!Array.isArray(names)) throw new TypeError('template: requiredNames must be "all" or an array of names');
+  var length = names.length;
+  if (length === 0) return undefined;
+  var required = Object.create(null);
+  for (var i = 0; i < length; i++) {
+    var name = names[i];
+    if (typeof name !== 'string') throw new TypeError('template: requiredNames entries must be strings');
+    required[name] = true;
+  }
+  return required;
+}
+
+function checkRequiredNames(requiredNames, positionsByName) {
+  if (requiredNames === undefined || requiredNames === 'all') return;
+  for (var name in requiredNames) {
+    if (positionsByName === undefined || positionsByName[name] === undefined) {
+      throw new TypeError('template: requiredNames contains an unknown placeholder ' + JSON.stringify(name));
+    }
+  }
 }
 
 // Keep renderer closures separate from the compiler so fast paths retain only their
@@ -336,20 +387,29 @@ function createGeneralRenderer(parts, entries, returnAsFragments) {
   };
 }
 
-// Strict rendering resolves distinct names sequentially, stopping at the first absent
-// property. Like the default path, it never converts values until resolution completes.
-function createThrowingRenderer(parts, entries, returnAsFragments) {
+function createResolvingRenderer(parts, occurrences, requiredNames, resolveMissing, returnAsFragments) {
   return function (values) {
-    if (values == null || typeof values !== 'object') throw missingValueError(entries[0].name);
+    var hasValues = values != null && typeof values === 'object';
     var fragments = parts.slice();
-    for (var i = 0; i < entries.length; i++) {
-      var entry = entries[i];
-      if (!propertyIsEnumerable.call(values, entry.name)) throw missingValueError(entry.name);
-      var value = values[entry.name];
-      for (var j = 0; j < entry.positions.length; j++) {
-        fragments[entry.positions[j]] = value;
+    var resolved = Object.create(null);
+    for (var i = 0; i < occurrences.length; i++) {
+      var occurrence = occurrences[i];
+      var name = occurrence.name;
+      var position = occurrence.position;
+      // Remember the value or absence observed at the first occurrence, even after callbacks mutate values.
+      if (!propertyIsEnumerable.call(resolved, name)) {
+        resolved[name] = hasValues && propertyIsEnumerable.call(values, name) ? values[name] : MISSING_VALUE;
+      }
+      var value = resolved[name];
+      if (value !== MISSING_VALUE) {
+        fragments[position] = value;
+      } else if (requiredNames === 'all' || (requiredNames && requiredNames[name])) {
+        throw missingValueError(name);
+      } else if (resolveMissing) {
+        fragments[position] = resolveMissing(name, parts[position]);
       }
     }
+    // As with supplied values, conversion follows all property reads and resolver calls.
     return returnAsFragments ? fragments : fragments.join('');
   };
 }
@@ -368,10 +428,10 @@ function missingValueError(name) {
  * The named import `render` is the same function.
  * @param {string|null|undefined} [strTemplate] Template text. Nullish text produces empty output; other non-string inputs are rejected.
  * @param {*} [values] Own enumerable values. Nullish inputs, primitives and functions used as the collection count as absent; referenced getters can run.
- * @param {Object|null} [options] The compilation options accepted by `template()`, including delimiters, `missing` and `returnAsFragments`.
- * @returns {string|Array} The rendered string, or a fresh raw-fragment array when `returnAsFragments` is `true`. Fragments preserve values and object identities.
+ * @param {Object|null} [options] The compilation options accepted by `template()`, including delimiters, `outputMode`, `requiredNames` and `resolveMissing`.
+ * @returns {string|Array} The rendered string or a fresh raw-fragment array, as selected by `outputMode`. Fragments preserve values and object identities.
  * @throws {TypeError} If compilation inputs are invalid or a symbol is converted to string output.
- * @throws {Error} A `MissingValueError` for the first absent name under `missing: "throw"`. Option, getter, proxy-trap and conversion errors propagate unchanged.
+ * @throws {Error} A `MissingValueError` for the first absent required name. Option, getter, resolver, proxy-trap and conversion errors propagate unchanged.
  * @example
  * const text = "Hello ${name}";
  * const values = { name: "Guest" };
@@ -396,8 +456,10 @@ function attachInspection(renderer, entries) {
   Object.defineProperty(renderer, 'placeholderNames', namesDescriptor);
 
   var missingDescriptor = Object.create(null);
-  missingDescriptor.value = function missingNames(values) {
-    if (values == null || typeof values !== 'object') return names.slice();
+  missingDescriptor.value = function findMissingNames(values) {
+    if (values === null || typeof values !== 'object') {
+      throw new TypeError('template: findMissingNames values must be an object');
+    }
 
     var missing = [];
     for (var i = 0; i < names.length; i++) {
@@ -405,20 +467,30 @@ function attachInspection(renderer, entries) {
     }
     return missing;
   };
-  Object.defineProperty(renderer, 'missingNames', missingDescriptor);
+  Object.defineProperty(renderer, 'findMissingNames', missingDescriptor);
 
   return renderer;
 }
 
-// Callable CommonJS subpaths also support named imports emitted by older compilers.
-render.render = render;
-
-// Package entry points capture the original helpers even if callers replace attached properties.
-// A prototype-free descriptor cannot inherit accessor or attribute fields.
-var helperDescriptor = Object.create(null);
-helperDescriptor.value = { render: render };
-Object.defineProperty(template, '_helpers', helperDescriptor);
-
-// Explicit assignments preserve named imports of the legacy CommonJS files.
+// Install an own property before the explicit assignment used by Node's CommonJS named-import detection.
+var renderDescriptor = Object.create(null);
+renderDescriptor.value = render;
+renderDescriptor.enumerable = true;
+renderDescriptor.writable = true;
+Object.defineProperty(template, 'render', renderDescriptor);
 module.exports = template;
 module.exports.render = render;
+renderDescriptor.writable = false;
+Object.defineProperty(template, 'render', renderDescriptor);
+
+// Callable CommonJS subpaths also support named imports emitted by older compilers.
+Object.defineProperty(render, 'render', renderDescriptor);
+
+var compilerDescriptor = Object.create(null);
+compilerDescriptor.value = template;
+compilerDescriptor.enumerable = true;
+compilerDescriptor.writable = true;
+Object.defineProperty(template, 'template', compilerDescriptor);
+module.exports.template = template;
+compilerDescriptor.writable = false;
+Object.defineProperty(template, 'template', compilerDescriptor);

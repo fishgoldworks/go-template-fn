@@ -8,8 +8,8 @@ export function renderUnions(flag: boolean, options: template.Options) {
   const values = { first: 'Ada', last: 'Lovelace' };
   const text = flag ? template<First>('${first}') : template<Last>('${last}');
   const fragments = flag
-    ? template<First>('${first}', { returnAsFragments: true })
-    : template<Last>('${last}', { returnAsFragments: true });
+    ? template<First>('${first}', { outputMode: 'fragments' })
+    : template<Last>('${last}', { outputMode: 'fragments' });
   const dynamic = flag ? template<First>('${first}', options) : template<Last>('${last}', options);
   const textResult: string = text(values);
   const fragmentResult: unknown[] = fragments(values);
@@ -37,8 +37,8 @@ export function renderOptionalUnions(flag: boolean, options: template.Options) {
   const values = { first: 'Ada', last: 'Lovelace' };
   const text = flag ? template<First | undefined>('${first}') : template<Last | undefined>('${last}');
   const fragments = flag
-    ? template<First | undefined>('${first}', { returnAsFragments: true })
-    : template<Last | undefined>('${last}', { returnAsFragments: true });
+    ? template<First | undefined>('${first}', { outputMode: 'fragments' })
+    : template<Last | undefined>('${last}', { outputMode: 'fragments' });
   const dynamic = flag
     ? template<First | undefined>('${first}', options)
     : template<Last | undefined>('${last}', options);
@@ -61,8 +61,8 @@ export function renderMixedUnions(flag: boolean, options: template.Options) {
   const values = { first: 'Ada', last: 'Lovelace' };
   const text = flag ? template<First | undefined>('${first}') : template<Last>('${last}');
   const fragments = flag
-    ? template<First | undefined>('${first}', { returnAsFragments: true })
-    : template<Last>('${last}', { returnAsFragments: true });
+    ? template<First | undefined>('${first}', { outputMode: 'fragments' })
+    : template<Last>('${last}', { outputMode: 'fragments' });
   const dynamic = flag ? template<First | undefined>('${first}', options) : template<Last>('${last}', options);
   const textResult: string = text(values);
   const fragmentResult: unknown[] = fragments(values);

@@ -20,11 +20,13 @@ try {
 }
 
 entries.forEach(function (template) {
-  assert.deepStrictEqual(Object.keys(template), ['render']);
+  assert.deepStrictEqual(Object.keys(template), ['render', 'template']);
+  assert.strictEqual(template.template, template);
+  assert.strictEqual(template.render.render, template.render);
   var renderer = template('${test}');
   assert.deepStrictEqual(Object.keys(renderer), []);
   assert.deepStrictEqual(renderer.placeholderNames, ['test']);
-  assert.deepStrictEqual(renderer.missingNames({}), ['test']);
+  assert.deepStrictEqual(renderer.findMissingNames({}), ['test']);
   assert.strictEqual(template.render('Hello ${name}', { name: 'Ada' }), 'Hello Ada');
 });
 console.log('Installed source and bundles tolerate inherited descriptor field: ' + field);

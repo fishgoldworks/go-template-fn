@@ -77,7 +77,7 @@ for (const [label, template] of entries) {
     it('a caught nested getter failure cannot poison the outer render', () => {
       for (const [shape, names] of layouts) {
         for (const fragments of [false, true]) {
-          const render = template(text(names), { returnAsFragments: fragments });
+          const render = template(text(names), { outputMode: fragments ? 'fragments' : 'string' });
           let reads = 0;
           const outer = values('outer');
           Object.defineProperty(outer, 'a', {
@@ -106,7 +106,7 @@ for (const [label, template] of entries) {
     });
 
     it('nested raw output can be edited and frozen without corrupting the outer output', () => {
-      const render = template('${a}/${b}/${a}/${c}', { returnAsFragments: true });
+      const render = template('${a}/${b}/${a}/${c}', { outputMode: 'fragments' });
       const object = Object.freeze({ id: 'outer' });
       let inner;
       const outer = render({
@@ -123,7 +123,7 @@ for (const [label, template] of entries) {
       Object.freeze(inner);
       Object.freeze(outer);
       output(render({ a: 'nextA' }), ['nextA', '/', null, '/', 'nextA', '/', null], true, 'next');
-      const secondRenderer = template('${a}/${b}/${a}/${c}', { returnAsFragments: true });
+      const secondRenderer = template('${a}/${b}/${a}/${c}', { outputMode: 'fragments' });
       output(secondRenderer(), [null, '/', null, '/', null, '/', null], true, 'separate compilation');
     });
 
@@ -338,7 +338,7 @@ for (const [label, template] of entries) {
           const { proxy, revoke } = Proxy.revocable(target, {});
           revoke();
           const input = { ...values(''), a: proxy };
-          const raw = template(text(names), { returnAsFragments: true });
+          const raw = template(text(names), { outputMode: 'fragments' });
           output(raw(input), slots(names, input), true, shape);
           const render = template(text(names));
           assert.throws(

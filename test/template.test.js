@@ -82,7 +82,7 @@ suite('go/string-template', function () {
   });
 
   test('Template with fragments array as the output', function () {
-    var t = template('Hello ${name}, please deposit $${amount}.', { returnAsFragments: true });
+    var t = template('Hello ${name}, please deposit $${amount}.', { outputMode: 'fragments' });
 
     assert.deepEqual(t(), ['Hello ', null, ', please deposit $', null, '.']);
     assert.deepEqual(t({ name: 'John' }), ['Hello ', 'John', ', please deposit $', null, '.']);

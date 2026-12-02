@@ -20,16 +20,16 @@ The reference covers {{DOCS_COUNT}} public contracts. A `?` marks an optional pa
 
 | API | Description | Returns |
 | --- | --- | --- |
-| [`template(text?, options?)`](#templatetext-options) | **Default export.** Compiles a template into a reusable renderer. `template` is the local name used here for the imported function. | **`Function`** — `(values?) => string \| unknown[]`<br><br>A reusable [`renderer`](#renderervalues). When called, it returns a string by default or a fresh raw-fragment array when compiled with [`returnAsFragments`](#compiler-parameters) set to `true`. |
-| [`render(text?, values?, options?)`](#templaterendertext-values-options) | **Named export.** Renders a template once. The package also makes it available as the `.render` property of the default export, for example `template.render(...)`. | **`string \| unknown[]`**<br><br>The rendered string, or a fresh raw-fragment array when compiled with [`returnAsFragments`](#compiler-parameters) set to `true`. |
+| [`template(text?, options?)`](#templatetext-options) | **Default and named export.** Compiles a template into a reusable renderer. | **`Function`** — `(values?) => string \| unknown[]`<br><br>A reusable [`renderer`](#renderervalues). The result is a string by default or a fresh raw-fragment array with [`outputMode: "fragments"`](#compiler-parameters). |
+| [`render(text?, values?, options?)`](#templaterendertext-values-options) | **Named export.** Renders a template once. The read-only `.render` property of the default export exposes the same helper, for example `template.render(...)`. | **`string \| unknown[]`**<br><br>The rendered string, or a fresh raw-fragment array with [`outputMode: "fragments"`](#compiler-parameters). |
 
 ### Compiled renderer
 
 | API | Description | Returns |
 | --- | --- | --- |
-| [`renderer(values?)`](#renderervalues) | Calls a function returned by the compiler. `renderer` stands for a variable you assign that function to, such as `greet`. | **`string \| unknown[]`**<br><br>The rendered string, or a fresh raw-fragment array when compiled with `returnAsFragments: true`. |
+| [`renderer(values?)`](#renderervalues) | Calls a function returned by the compiler. `renderer` stands for a variable you assign that function to, such as `greet`. | **`string \| unknown[]`**<br><br>The rendered string, or a fresh raw-fragment array with `outputMode: "fragments"`. |
 | [`renderer.placeholderNames`](#rendererplaceholdernames) | Lists the unique placeholder names in the compiled template. | **`readonly string[]`**<br><br>A snapshot in first-occurrence order. |
-| [`renderer.missingNames(values?)`](#renderermissingnamesvalues) | Lists the compiled placeholder names absent from the supplied values. | **`string[]`**<br><br>A fresh array of missing names in first-occurrence order. |
+| [`renderer.findMissingNames(values)`](#rendererfindmissingnamesvalues) | Lists the compiled placeholder names absent from a supplied values object. | **`string[]`**<br><br>A fresh array of missing names in first-occurrence order. |
 
 <!-- prettier-ignore-end -->
 
@@ -61,9 +61,11 @@ Creates a reusable renderer that replaces literal placeholders with supplied val
 Compile once, then call the returned function with different values. Placeholder names
 are literal property names; the compiler does not evaluate expressions or escape HTML.
 
-The package default export is the compiler. These examples call it `template`; you can choose
-any local name for the default import or for the value returned by `require("go-template-fn")`.
-In the browser, the UMD bundle exposes the compiler as the global `template`.
+The named `template` export, the default export and the `go-template-fn/template` subpath
+provide the same callable compiler. The subpath supports default and named ES module
+imports and returns the compiler directly through CommonJS `require`. These examples use
+`template` as the local name for the compiler. In the browser, the UMD bundle exposes
+the compiler as the global `template`.
 
 #### Compiler parameters
 
@@ -74,12 +76,13 @@ In the browser, the UMD bundle exposes the compiler as the global `template`.
 | `options?` | Non-array object, `null`, or `undefined` | `undefined` | Recognised properties are read once. Unknown properties are ignored; inherited recognised options are supported. |
 | `options.startTag?` | Nonempty string | `"${"` | Literal opening delimiter. |
 | `options.endTag?` | Nonempty string | `"}"` | Literal closing delimiter. |
-| `options.returnAsFragments?` | `boolean` | `false` | Return a fresh array of raw fragments instead of a string. |
-| `options.missing?` | `"empty"`, `"preserve"`, or `"throw"` | `"empty"` | Policy for absent own enumerable properties; supplied nullish property values are present. |
+| `options.outputMode?` | `"string"` or `"fragments"` | `"string"` | Select text or a fresh array of raw fragments. |
+| `options.resolveMissing?` | String or [`(name, placeholder) => unknown`](#resolve-missing-values) | `undefined` | Supply a literal replacement or synchronous resolver for absent optional occurrences. |
+| `options.requiredNames?` | `"all"` or `readonly string[]` | `undefined` | [Require values](#require-placeholder-values) for every placeholder or the listed names. An empty array requires none. |
 
 **Returns:** `Function` — `(values?) => string | unknown[]`. A reusable [`renderer`](#renderervalues).
 Call it repeatedly with new values. The result is a string by default or a fresh raw-fragment array when
-compiled with [`returnAsFragments`](#compiler-parameters) set to `true`. Compilation captures the names for [inspection](#rendererplaceholdernames).
+compiled with [`outputMode: "fragments"`](#compiler-parameters). Compilation captures the names for [inspection](#rendererplaceholdernames).
 
 **Errors:** `TypeError` for invalid text, options or recognised option values. Errors from
 option getters and proxy traps propagate unchanged. Missing values, value getters and
@@ -123,14 +126,14 @@ overlapping, multi-character, or Unicode strings, provided both are nonempty.
 <!-- prettier-ignore -->
 ```javascript
 const formatPerson = template("Hello ${name}, age ${age}.", {
-  returnAsFragments: true
+  outputMode: "fragments"
 });
 const person = { name: "Guest", age: 42 };
 formatPerson(person);            // => ["Hello ", "Guest", ", age ", 42, "."]
 
 const value = { id: 7 };
 const fragments = template("${item}/${item}", {
-  returnAsFragments: true
+  outputMode: "fragments"
 })({ item: value });
 fragments[0] === value;          // => true
 fragments[0] === fragments[2];   // => true
@@ -146,7 +149,7 @@ template("${zero}/${flag}")(values);   // => "0/false"
 template("a${}b")();                   // => "ab"
 
 template("${missing}|${nil}|${undef}", {
-  returnAsFragments: true
+  outputMode: "fragments"
 })({ nil: null, undef: undefined });   // => [null, "|", null, "|", undefined]
 ```
 
@@ -183,21 +186,29 @@ The result is plain text; rendering it as Markdown is the caller's responsibilit
 
 **Notes**
 
-An explicit `undefined` option uses its default. Explicit `null` delimiters, fragment flags and missing policies are invalid; empty delimiters are invalid even for empty text. Changing options after compilation does not change an existing renderer. See [renderer behaviour](#renderer-behaviour) for the returned function’s `values` contract.
+An explicit `undefined` option uses its default. Delimiters must be nonempty, even for empty text.
+Delimiters, the output mode, the resolver and `requiredNames` each reject `null`. The renderer
+uses the option values captured during compilation. See [renderer behaviour](#renderer-behaviour)
+for the returned function’s `values` contract.
 
 ---
 
 ### `template.render(text?, values?, options?)`
 
 Renders a template once using supplied values.
-This performs `template(text, options)(values)`, including fragment output and missing
-policies. It compiles on every call.
+This performs `template(text, options)(values)`, including the selected output mode,
+required names and resolver. It compiles on every call.
 
 Import `render` by name from `go-template-fn`, or call `.render` on the default compiler
 function. In `template.render(...)`, `template` is the local name for that compiler and
 `render` is the property supplied by the package. The `go-template-fn/render` subpath
-also exports the helper directly, including through CommonJS `require`. The named root
-import and the subpath keep the original helper if you reassign the compiler's `.render` property.
+also exports the helper directly, including through CommonJS `require`. The root and
+subpath exports share one function. The compiler's `.render` property is read-only and
+cannot be redefined.
+
+Pass `values` second and `options` third. A second argument such as
+`{ resolveMissing: "[MISSING]" }` supplies a value for a placeholder named `resolveMissing`.
+Unknown option names are ignored.
 
 **Parameters**
 
@@ -209,11 +220,12 @@ import and the subpath keep the original helper if you reassign the compiler's `
 | `options?` | Non-array object, `null`, or `undefined` | `undefined` | Recognised properties are read once. Unknown properties are ignored; inherited recognised options are supported. |
 | `options.startTag?` | Nonempty string | `"${"` | Literal opening delimiter. |
 | `options.endTag?` | Nonempty string | `"}"` | Literal closing delimiter. |
-| `options.returnAsFragments?` | `boolean` | `false` | Return a fresh array of raw fragments instead of a string. |
-| `options.missing?` | `"empty"`, `"preserve"`, or `"throw"` | `"empty"` | Policy for absent own enumerable properties; supplied nullish property values are present. |
+| `options.outputMode?` | `"string"` or `"fragments"` | `"string"` | Select text or a fresh array of raw fragments. |
+| `options.resolveMissing?` | String or [`(name, placeholder) => unknown`](#resolve-missing-values) | `undefined` | Supply a literal replacement or synchronous resolver for absent optional occurrences. |
+| `options.requiredNames?` | `"all"` or `readonly string[]` | `undefined` | [Require values](#require-placeholder-values) for every placeholder or the listed names. An empty array requires none. |
 
 **Returns:** `string | unknown[]` — the rendered string, or a fresh raw-fragment array
-when [`returnAsFragments`](#compiler-parameters) is `true`. Fragment values retain their original identities.
+when [`outputMode`](#compiler-parameters) is `"fragments"`. Fragment values retain their original identities.
 
 **Errors:** Compilation and rendering errors propagate unchanged, including `TypeError`, [`MissingValueError`](#missing-value-error), getter errors and conversion errors.
 
@@ -235,7 +247,19 @@ const summary = render(copyFormat, {
 
 render("Name: ${name}; age: ${age}", {
   name: "Guest", age: 42
-}, { returnAsFragments: true });           // => ["Name: ", "Guest", "; age: ", 42]
+}, { outputMode: "fragments" });           // => ["Name: ", "Guest", "; age: ", 42]
+```
+
+Pass `requiredNames` in the third argument to enforce placeholder presence on a one-shot call.
+
+<!-- prettier-ignore -->
+```javascript
+import { render } from "go-template-fn";
+
+const text = "Status: ${state}";
+render(text, { resolveMissing: "[MISSING]" });       // => "Status: "
+render(text, {}, { resolveMissing: "[MISSING]" });   // => "Status: [MISSING]"
+render(text, {}, { requiredNames: "all" });          // => throws MissingValueError
 ```
 
 **Notes**
@@ -249,7 +273,7 @@ cache**: when rendering the same format repeatedly, compile once using [`templat
 
 Here, `renderer` denotes the function you get from calling the compiler. The examples
 assign it to local variables such as `greet`. The library supplies that function's
-`placeholderNames` property and `missingNames()` method.
+`placeholderNames` property and `findMissingNames(values)` method.
 
 ### `renderer(values?)`
 
@@ -266,13 +290,13 @@ order; repeated object values may still be converted at each output position.
 | `values?` | `unknown` | `undefined` | An object or array whose own enumerable string-named properties supply values. Nullish inputs, primitives and functions used as the collection count as absent. Referenced getters and proxy traps can run. |
 
 **Returns:** `string | unknown[]` — the rendered string by default, or a fresh array
-when compiled with `returnAsFragments: true`. String mode converts supplied values,
-with `null` and `undefined` contributing empty text. Fragment mode preserves the
+when compiled with `outputMode: "fragments"`. String mode converts supplied and resolved
+values, with `null` and `undefined` contributing empty text. Fragment mode preserves the
 original values and object identities. Output is not HTML-escaped or sanitised.
 
-**Errors:** [`MissingValueError`](#missing-value-error) for the first absent name under `missing: "throw"`.
-Referenced getter, proxy-trap and conversion errors propagate unchanged. Symbol values
-throw `TypeError` in string mode and remain unchanged in fragment mode.
+**Errors:** [`MissingValueError`](#missing-value-error) at the first absent required name.
+Resolver, referenced getter, proxy-trap and conversion errors propagate unchanged.
+Symbol values throw `TypeError` in string mode and remain unchanged in fragment mode.
 
 **Examples**
 
@@ -283,14 +307,16 @@ greet({ name: "Guest" });      // => "Hello Guest!"
 greet({ name: "Reader" });     // => "Hello Reader!"
 greet();                       // => "Hello !"
 
-const preview = template("Hello ${ name }!", { missing: "preserve" });
+const preview = template("Hello ${ name }!", {
+  resolveMissing: (_name, placeholder) => placeholder
+});
 preview();                     // => "Hello ${ name }!"
 ```
 
 **Notes**
 
 Changing the original options after compilation does not affect this renderer. A
-constant template never inspects `values`. See [missing-value policies](#missing-value-policies)
+constant template never inspects `values`. See [missing-value resolution](#resolve-missing-values)
 and [renderer behaviour](#renderer-behaviour) for property access, conversion and empty-output rules.
 
 ### `renderer.placeholderNames`
@@ -303,6 +329,7 @@ unfinished markers remain literal, and dotted names are literal keys.
 
 A read-only property typed as `readonly string[]`. Each read returns a fresh snapshot, so
 changing a snapshot in JavaScript cannot affect the renderer or a later inspection.
+Keep one snapshot per renderer when your code compares array identity.
 
 **Example**
 
@@ -313,49 +340,98 @@ message.placeholderNames;            // => ["name", "id"]
 template('Plain text').placeholderNames;  // => []
 ```
 
+Read `placeholderNames` to list every compiled name without a sample values object.
 Use the names to check a template against the fields supported by an editor before saving it.
 
-### `renderer.missingNames(values?)`
+### `renderer.findMissingNames(values)`
 
-Lists every compiled placeholder name without an own enumerable property in `values`.
-Use it to report all missing fields in a preview. Each inspection uses the renderer's
-captured names and returns a fresh `string[]` in first-occurrence order.
+Use a sample values object to identify the fields still missing from a preview or before rendering.
 
-Omit `values` to list all names. Nullish inputs, primitives and functions used as the
-collection supply no fields. An own enumerable property containing `undefined`, `null`
-or `""` counts as supplied.
+**Parameters**
+
+<!-- prettier-ignore -->
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `values` | Non-null object | A values container with `typeof values === "object"`. Arrays and objects with a null prototype are accepted. A sample can be incomplete or empty. Only own enumerable string-named properties count as supplied, including properties containing `undefined`, `null` or `""`. |
+
+**Returns**
+
+A fresh `string[]` of unique names with no supplied property, in first-occurrence order.
+The result includes missing optional and required names.
+
+**Errors**
+
+Omitting `values` or passing `undefined`, `null`, a primitive or a function throws
+`TypeError`, including on constant templates. The [renderer call](#renderervalues)
+treats these inputs as an empty values collection.
 
 **Example**
 
 <!-- prettier-ignore -->
 ```javascript
-const greet = template('Hi ${name}, order ${id}');
-greet.missingNames({ name: 'Visitor' });           // => ["id"]
-greet.missingNames({ name: undefined, id: 42 });   // => []
-greet({ name: 'Visitor', id: 42 });                // => "Hi Visitor, order 42"
+const greet = template("Hi ${name}, order ${id}");
+greet.findMissingNames({ name: "Visitor" });           // => ["id"]
+greet.findMissingNames({ name: undefined, id: 42 });   // => []
+greet.findMissingNames();                              // => throws TypeError
+greet({ name: "Visitor", id: 42 });                    // => "Hi Visitor, order 42"
 ```
 
 Inspection checks descriptors without invoking ordinary value getters or converting values.
-Proxy descriptor errors propagate unchanged. A later render can observe changes to the
-input or throw during lookup or conversion. Use the [`"throw"` policy](#missing-value-policies)
-when rendering should stop at the first missing name.
+Proxy descriptor traps can run and their errors propagate unchanged. An empty result means
+every referenced name was present when checked. A later render can observe changes to the
+input or throw during lookup, resolution or conversion.
 
 ## Behaviour
 
-### Missing-value policies
+### Resolve missing values
 
 <!-- prettier-ignore -->
-| Policy | Absent property in string mode | Absent property in fragment mode |
+| `resolveMissing` | Absent optional property in string mode | Absent optional property in fragment mode |
 | --- | --- | --- |
-| `"empty"` (default) | Empty text | `null` slot, preserving previous behaviour |
-| `"preserve"` | Original marker, including whitespace and custom delimiters | Original marker string |
-| `"throw"` | [`MissingValueError`](#missing-value-error) | [`MissingValueError`](#missing-value-error) |
+| Omitted or `undefined` | Empty text | `null` slot |
+| String | The string as supplied | The string as supplied |
+| Function | Its result converted to text | Its raw result |
 
-**Missing means absent, not falsy.** Only own enumerable properties are available;
-inherited or non-enumerable names are missing. Supplied `undefined`, `null`, `""`, `0`,
-and `false` are all present. `null`/`undefined` still become empty text in string mode,
-and retain their original values in fragment mode. Functions/primitives supplied as
-an entire values collection remain treated as absent.
+The renderer checks for an own enumerable property when it first encounters each name.
+A supplied `undefined`, `null`, `""`, `0` or `false` counts as present.
+Functions and primitives supplied as the values collection count as absent.
+
+A string is inserted literally, including strings such as `"throw"` and `"preserve"`.
+When you provide a function, it is called synchronously as `resolveMissing(name, placeholder)`
+for each absent optional occurrence in template order. The first argument is the trimmed placeholder
+name. The second is the exact marker from the template, including delimiters and whitespace.
+The renderer calls the function without a receiver. Bind a method before passing it if it uses `this`.
+The function's return value follows the usual string conversion or raw-fragment rules.
+Thrown values propagate unchanged. In string mode all lookups and resolver calls finish
+before conversion begins.
+
+#### Mark gaps and supply named defaults
+
+<!-- prettier-ignore -->
+```javascript
+const status = template("Count: [[count]] ([[unit]])", {
+  startTag: "[[",
+  endTag: "]]",
+  outputMode: "string",
+  resolveMissing: "[MISSING]"
+});
+status({ count: 0 }); // => "Count: 0 ([MISSING])"
+
+const defaults = { count: 0 };
+const statusWithDefaults = template("Count: [[count]] ([[unit]])", {
+  startTag: "[[",
+  endTag: "]]",
+  outputMode: "fragments",
+  resolveMissing: (name) => Object.prototype.propertyIsEnumerable.call(defaults, name)
+    ? defaults[name]
+    : "[MISSING:" + name + "]"
+});
+statusWithDefaults({});         // => ["Count: ", 0, " (", "[MISSING:unit]", ")"]
+statusWithDefaults({ count: 5, unit: "boxes" }); // => ["Count: ", 5, " (", "boxes", ")"]
+```
+
+The example's `defaults` map belongs to the caller. The resolver reads it only for absent
+optional fields, and the presence check lets its entries contain deliberate `null` or `undefined` values.
 
 #### Preview an incomplete template
 
@@ -363,13 +439,15 @@ an entire values collection remain treated as absent.
 ```javascript
 const preview = template(
   "Hi ${recipientName}, your offer for ${listingTitle} was accepted. View: ${listingUrl}",
-  { missing: "preserve" }
+  { resolveMissing: (_name, placeholder) => placeholder }
 );
 
 const current = { recipientName: "Guest", listingTitle: "Garden tidy-up" };
 preview(current);              // => "Hi Guest, your offer for Garden tidy-up was accepted. View: ${listingUrl}"
 
-const originalMarkers = template("${ name } / ${name}", { missing: "preserve" });
+const originalMarkers = template("${ name } / ${name}", {
+  resolveMissing: (_name, placeholder) => placeholder
+});
 originalMarkers({});           // => "${ name } / ${name}"
 // Each occurrence retains its own original marker.
 ```
@@ -378,13 +456,55 @@ For every preview, render the **original template** with the current values. Rec
 rendered output is not safe partial evaluation: supplied text may itself contain marker
 syntax. There is no automatic recursive substitution.
 
-#### Reject incomplete notification data
+### Require placeholder values
+
+Set `requiredNames: "all"` to require every recognised placeholder, or pass an array
+of names to require selected placeholders. Omit the option, pass `undefined` or pass
+an empty array to leave every placeholder optional. Both `template` and `render`
+accept the option in string and fragment modes.
+
+Compilation snapshots the array and ignores duplicate names. Each entry must be a
+string that exactly matches a compiled placeholder name, including case. The compiler
+trims names from the template and compares the array entries as supplied. An invalid
+option, non-string entry or unknown name throws `TypeError`, including an array with
+any name for a constant template. `"all"` is valid for a template with no placeholders.
+
+#### Require selected values and fill optional gaps
+
+<!-- prettier-ignore -->
+```javascript
+import { render, template } from "go-template-fn";
+
+const text = "Item: [[item]] ([[unit]])";
+const options = {
+  startTag: "[[",
+  endTag: "]]",
+  outputMode: "string",
+  resolveMissing: "each",
+  requiredNames: ["item"]
+};
+const formatItem = template(text, options);
+formatItem({ item: "Box" });       // => "Item: Box (each)"
+formatItem({ item: null });        // => "Item:  (each)"
+formatItem({ unit: "kg" });        // => throws MissingValueError
+formatItem.findMissingNames({});   // => ["item", "unit"]
+
+const fragments = render(text, { item: "Box" }, {
+  startTag: "[[",
+  endTag: "]]",
+  outputMode: "fragments",
+  resolveMissing: (_name, marker) => marker,
+  requiredNames: ["item"]
+});                                // => ["Item: ", "Box", " (", "[[unit]]", ")"]
+```
+
+#### Require every value
 
 <!-- prettier-ignore -->
 ```javascript
 const renderNotification = template(
   "Order ${orderId} is ready. View: ${orderUrl}",
-  { missing: "throw" }
+  { requiredNames: "all" }
 );
 
 try {
@@ -396,10 +516,11 @@ try {
 }
 ```
 
-Names are checked sequentially in template order. The first absent name throws; later
-getters are not read and output conversion has not begun. An earlier getter or descriptor
-error still propagates unchanged. A constant or unfinished-only template has no missing
-names and does not throw merely because values are absent.
+Rendering checks required presence as it reaches each name in template order. The first
+absent required name throws a fresh `MissingValueError`. Earlier value getters and optional
+resolver calls may already have run. An error from an earlier getter, resolver or descriptor
+trap propagates unchanged. In string mode, this check happens before output conversion.
+An own enumerable property containing `null` or `undefined` satisfies the presence requirement.
 
 #### Missing-value error
 
@@ -413,9 +534,9 @@ The error is an `Error` instance with these stable fields:
 }
 ```
 
-Use `code` and `placeholderName`, not message parsing. Each failure creates a new error.
-The package exposes [`template.MissingValueError`](#missing-value-error) only as a TypeScript interface. This policy does not validate nonempty names, valid URLs or other
-application data requirements. It also does not reject unfinished markers or unused keys.
+Use `code` and `placeholderName` to identify the error. Each failure creates a new error.
+`template.MissingValueError` is a TypeScript interface. Use application validation for
+template syntax, required value contents or unused keys.
 
 ### Renderer behaviour
 
@@ -427,33 +548,46 @@ not called.
 
 Only **own enumerable string-named properties** are read. Inherited, non-enumerable,
 and symbol-keyed properties are ignored. Special string keys such as `__proto__` and
-`constructor` work as ordinary data keys. A missing key is not an error under the default
-policy; `missing: "throw"` makes it an error.
+`constructor` work as ordinary data keys.
 
-Names are case-sensitive and trimmed using JavaScript's `trim()` rules. The first
-closing delimiter ends a placeholder; nested placeholder syntax is not interpreted.
+Names are case-sensitive and trimmed using JavaScript's `trim()` rules. The scanner finds
+the next opening delimiter, then the first closing delimiter after the full opener.
+It resumes after that closer. An opening delimiter inside a pair is part of the literal
+name. An opener without a closer and a closer outside a pair both remain literal text.
 There is no escape syntax, recursive interpolation, dotted-path traversal, expression
 evaluation, automatic HTML escaping, or global template cache.
 
-Each distinct name is resolved **once per render**, in order of first appearance in
-the template. Repeated placeholders reuse that value. Only required names are visited;
-unrelated keys are not enumerated and unrelated getters are not read. Ownership and
-enumerability are checked when each name is first resolved, so an earlier getter may
-affect a later name. Referenced proxy traps and getters can run and their errors propagate.
-Constant templates do not inspect the values collection at all.
+The values collection is checked **once per distinct name per render**, in order of first
+appearance in the template. Repeated placeholders reuse the first presence check and
+any supplied value. An absent optional name uses the resolver separately at each occurrence. The
+renderer checks ownership and enumerability when it first sees a name, so an earlier
+getter or resolver can affect a later name. Only referenced names are visited, and constant
+templates skip the values collection. Errors from proxy traps or getters propagate unchanged.
 
-In string mode, supplied values use JavaScript array-join conversion: `null` and
-`undefined` contribute empty text, while `0` and `false` are retained. Missing properties
-contribute empty text under the default policy; other policies preserve or throw.
-Objects are converted with the string hint. A symbol cannot be joined into a string.
-Reading a repeated object value once does **not** promise one conversion: that object's
-conversion method can be called separately at each output position.
+In string mode, the renderer finishes all lookups and resolver calls before converting values in
+occurrence order. A later getter or resolver can stop the render before an earlier value is
+converted. Conversion follows JavaScript array-join
+semantics. `null` and `undefined` contribute empty text, while `0` and `false` are retained.
+Absent optional properties contribute empty text by default. Objects use the string hint, and
+symbols throw `TypeError`. A repeated object's conversion method can run at each output
+position even though the property is read once.
 
-In fragment mode, values are not converted or deeply copied. Each call returns a new
-array, including constant templates, but object, array, function, and symbol values
-retain their original identities. Literal segments separated by empty markers are not
-merged. For compatibility, empty-string text returns `[""]` in fragment mode; nullish
-text and a template containing only empty placeholders return `[]`.
+In fragment mode, each call returns a fresh array containing the original supplied
+or resolved values. Each recognised placeholder occurrence occupies one slot. Adjacent placeholders
+have no separator slot. Nonempty spans of literal text each occupy one slot. A completed
+empty marker contributes no slot and keeps the literal spans on either side separate.
+Empty-string text returns `[""]`. Nullish text and templates containing only empty markers
+return `[]`.
+
+<!-- prettier-ignore -->
+```javascript
+const parts = template("A${ }B${item}${count}", { outputMode: "fragments" });
+parts({ item: "Box", count: 0 });  // => ["A", "B", "Box", 0]
+```
+
+Literal text and a supplied string both appear as ordinary strings. With the default
+resolver behaviour, an absent slot and a supplied `null` both produce `null`. Use the
+[inspection methods](#returned-renderer) when you need information about placeholder names.
 
 #### HTML safety
 
@@ -463,40 +597,44 @@ context-specific protection. Fragment mode does not provide automatic HTML safet
 
 ### Error behaviour
 
-Compilation throws `TypeError` for non-string, non-nullish text; non-object/non-nullish
-or array options; empty/non-string delimiters; non-boolean fragment flags; and unsupported
-missing policies. Inspection uses the names captured during compilation.
+Compilation throws `TypeError` for non-string, non-nullish text, invalid options objects,
+empty or non-string delimiters, unsupported output modes, invalid `requiredNames` settings,
+and resolvers other than strings, functions or `undefined`. Replace the retired
+`returnAsFragments` option with [`outputMode`](#compiler-parameters) when upgrading from 1.1.0.
 
-Missing values are errors only with `missing: "throw"`; unfinished placeholders are
-literal text under every policy. Errors thrown by option
-getters, referenced value getters, proxy traps, or string conversion are propagated
-unchanged. Symbol values work in fragment mode but throw during string output.
+Unfinished placeholders remain literal text. Errors thrown by option getters, referenced
+value getters, proxy traps, the resolver or string conversion propagate unchanged.
+Symbol values work in fragment mode and throw during string output.
 
 <!-- prettier-ignore -->
 ```javascript
-template(42);                                    // => throws TypeError
-template("${name}", { startTag: "" });           // => throws TypeError
-template("${name}", { missing: "throw" })({});   // => throws MissingValueError
-template("${name}")({ name: Symbol("name") });   // => throws TypeError
+template(42);                                          // => throws TypeError
+template("${name}", { startTag: "" });                 // => throws TypeError
+template("${name}", { requiredNames: ["Name"] });      // => throws TypeError
+template("${name}", { requiredNames: [42] });          // => throws TypeError
+template("Plain text", { requiredNames: ["name"] });   // => throws TypeError
+template("Plain text", { requiredNames: "all" })();    // => "Plain text"
+template("${name}", { requiredNames: "all" })({});     // => throws MissingValueError
+template("${name}")({ name: Symbol("name") });         // => throws TypeError
 ```
 
 ## TypeScript
 
-Declarations are included. Literal fragment flags narrow the renderer's return type:
+Declarations are included. Literal output modes narrow the renderer's return type.
 
 ```typescript
 import template = require('go-template-fn');
 
 const text: string = template('${name}')({ name: 'Guest' });
 const fragments: unknown[] = template('${name}', {
-  returnAsFragments: true
+  outputMode: 'fragments'
 })({ name: 'Guest' });
 
-const options: template.Options = { returnAsFragments: Math.random() > 0.5 };
+const options: template.Options = { outputMode: Math.random() > 0.5 ? 'fragments' : 'string' };
 const result: string | unknown[] = template('${name}', options)({ name: 'Guest' });
 ```
 
-CommonJS imports, default and named ES module imports, helper subpaths and the
+CommonJS imports, default and named ES module imports, focused imports and the
 browser-global [`template`](#templatetext-options) declaration are checked by the type fixtures. TypeScript 4.3.5
 is the minimum consumer compiler. Modern Node16/NodeNext and Bundler resolution use the
 package export map. Native ES module imports use an ESM declaration and work without
@@ -506,41 +644,156 @@ for default imports. An additional configuration checks explicit default-valued
 [compiler matrix](https://github.com/fishgoldworks/go-template-fn/blob/master/CONTRIBUTING.md#typescript-compatibility)
 for the tested versions and compiler commands.
 
+### Use a resolver with optional state
+
+Use an explicit `this: undefined` annotation when the callback body needs that exact type.
+
+With `strictNullChecks` enabled, a callback declared with `this: State | undefined`
+can be assigned to a function type whose receiver is `undefined`. The annotation
+checks that the callback can run without state and preserves the original function.
+
+```typescript
+import template = require('go-template-fn');
+
+type State = { prefix: string };
+
+function fill(this: State | undefined, name: string, placeholder: string): string {
+  return this ? this.prefix + name : placeholder;
+}
+
+const resolveMissing: (this: undefined, name: string, placeholder: string) => string = fill;
+
+const renderStatus = template('Status: [[status]]', {
+  startTag: '[[',
+  endTag: ']]',
+  outputMode: 'string',
+  resolveMissing
+});
+
+renderStatus({}); // "Status: [[status]]"
+```
+
+To use specific state for all calls to the renderer, pass `fill.bind(state)` as `resolveMissing`.
+
+### TypeScript receiver limitations
+
+When you keep a resolver's inferred function type, its `this` type can include `void`.
+A function typed as returning `void` can still return an object at runtime. The inferred
+resolver can accept that result as a receiver through `call`, `apply` or `bind`. To make those
+helpers reject the receiver, assign the inferred callback to a variable annotated as
+`MissingResolver`. This check requires `strictFunctionTypes` and `strictBindCallApply`, both
+enabled by `strict`.
+
+```typescript
+import template = require('go-template-fn');
+
+function keepOptions<Options extends template.Options>(options: Options): Options {
+  return options;
+}
+
+const options = keepOptions({
+  startTag: '[[',
+  endTag: ']]',
+  outputMode: 'string',
+  resolveMissing(_name, placeholder) {
+    return placeholder;
+  }
+});
+
+const inferredResolver = options.resolveMissing;
+const getReceiver: () => void = () => ({ prefix: 'Status: ' });
+// inferredResolver.call(getReceiver(), 'status', '[[status]]'); // TypeScript accepts this.
+
+const resolver: template.MissingResolver = inferredResolver;
+resolver('status', '[[status]]'); // '[[status]]'
+resolver.call(undefined, 'status', '[[status]]'); // '[[status]]'
+// resolver.call(getReceiver(), 'status', '[[status]]'); // TypeScript error under strict checking.
+```
+
+Even with `strict` enabled, TypeScript can accept some generic overloads as `MissingResolver`
+when the function needs an object receiver for certain placeholder names.
+The renderer calls every resolver without a receiver, so the function can throw
+when it encounters one of those names. This limitation also applies with an explicit
+`MissingResolver` annotation. Capture the receiver in a wrapper such as
+`(name, placeholder) => state.resolve(name, placeholder)`. Make sure the method can handle
+every placeholder name the renderer can supply.
+
 ### Optional typed values
 
 Provide a type argument to check the shape of a renderer's inputs:
 
 ```typescript
-interface OfferAcceptedValues {
-  recipientName: string;
-  listingTitle: string;
-  listingUrl: string;
+interface ReportValues {
+  name: string;
+  title: string;
+  url: string;
 }
 
-const renderAccepted = template<OfferAcceptedValues>(
-  'Hi ${recipientName}, your offer for ${listingTitle} was accepted. View: ${listingUrl}',
-  { missing: 'throw' }
-);
-
-renderAccepted({
-  recipientName: 'Guest',
-  listingTitle: 'Garden tidy-up',
-  listingUrl: '/listings/4821'
+const renderReport = template<ReportValues>('Hi ${name}. Your report ${title} is ready: ${url}', {
+  requiredNames: 'all'
 });
-// Omitting listingUrl, passing the wrong field type, or calling renderAccepted()
+
+renderReport({
+  name: 'Guest',
+  title: 'Weekly report',
+  url: '/reports/42'
+});
+// Omitting url, passing the wrong field type, or calling renderReport()
 // without a values argument is a TypeScript error.
 
-const preview = template<Partial<OfferAcceptedValues>>('Hi ${recipientName}: ${listingTitle}', { missing: 'preserve' });
-preview({ recipientName: 'Guest' });
+renderReport.findMissingNames({ name: 'Guest' });
+
+const preview = template<Partial<ReportValues>>('Hi ${name}: ${title}', {
+  resolveMissing: (_name, placeholder) => placeholder
+});
+preview({ name: 'Guest' });
 ```
 
-Types without `undefined` require a values argument. Calls without a type argument remain
-permissive, including `template(text)()` and primitive input values. Types that explicitly
-include `undefined` allow omission. Arrays, readonly tuples and interfaces are supported.
+With `strictNullChecks` enabled, types that exclude `undefined` require a values argument.
+Types that include `undefined` allow omission. Calls without a type argument remain
+permissive, including `template(text)()` and primitive input values. Arrays, readonly
+tuples and interfaces are supported. A structural type can also describe inherited
+members, so supply own enumerable properties at runtime, for example by mapping
+a class instance to a plain object. [`findMissingNames`](#rendererfindmissingnamesvalues)
+accepts incomplete samples even for a renderer whose render call requires a full object.
+
+#### Forward generic inspection samples
+
+TypeScript can reject a generic sample even when a concrete object of the same shape
+is accepted. The constraint `T extends readonly unknown[]`, for example, does not rule
+out a type with a call signature. Assign the sample to a local with a concrete type
+before passing it to [`findMissingNames`](#rendererfindmissingnamesvalues).
+
+```typescript
+const renderFirstItem = template('First item: ${0}');
+
+function findMissingItems<T extends readonly unknown[]>(sample: T): string[] {
+  const values: readonly unknown[] = sample;
+  return renderFirstItem.findMissingNames(values);
+}
+
+findMissingItems([]); // => ['0']
+```
+
+For a sample whose shape is unknown, check `typeof sample === 'object' && sample !== null`
+before forwarding it. The runtime checks the actual value even when its type has been widened.
 
 #### Renderer types
 
 [`StringRenderer<Values>`](#renderer-types) returns strings, [`FragmentRenderer<Values>`](#renderer-types) returns raw-fragment arrays, and [`Renderer<Values>`](#renderer-types) supports either output. Their default type parameter preserves the original untyped signatures. Compilation returns a `CompiledRenderer` with read-only inspection metadata. Use the plain callable types when writing wrappers that return a new function.
+
+Keep the original compiled function for inspection when using `bind()` or a wrapper.
+The bound function has no inspection properties, even when TypeScript exposes them
+in its type. A wrapper can forward the properties explicitly when needed.
+
+<!-- prettier-ignore -->
+```javascript
+const status = template("Status: ${state}");
+const bound = status.bind(null);
+bound({ state: "Ready" });     // => "Status: Ready"
+bound.findMissingNames;        // => undefined
+status.findMissingNames({});   // => ["state"]
+```
 
 Compiled renderers can be passed directly to array methods, including in generic
 batch helpers. Array methods supply additional callback arguments; the renderer uses
@@ -618,11 +871,15 @@ These are declaration limitations; rendering behaviour is unchanged.
 [`template.render`](#templaterendertext-values-options) supports the same optional generic input type:
 
 ```typescript
-const result: string = template.render<{ name: string }>('Hello ${name}', { name: 'Guest' }, { missing: 'throw' });
+const result: string = template.render<{ name: string }>(
+  'Hello ${name}',
+  { name: 'Guest' },
+  { requiredNames: ['name'] }
+);
 const pieces: unknown[] = template.render<{ count: number }>(
   'Count: ${count}',
   { count: 3 },
-  { returnAsFragments: true }
+  { outputMode: 'fragments' }
 );
 ```
 
@@ -630,6 +887,9 @@ String-mode one-shot wrappers can forward optional options directly, including w
 `exactOptionalPropertyTypes`. [`OneShotArguments<Values>`](#forward-one-shot-render-arguments) also accepts explicit `undefined`
 for the options element in concrete tuples and generic tuple builders; omission of values
 still depends on the input type.
+
+`Parameters<typeof template.render>` describes only the last overload. For string-mode
+argument forwarding, use `OneShotArguments<Values>` for the arguments after the text.
 
 ```typescript
 function renderOnce<Values>(text: string, values: Values, options?: template.StringOptions): string {
@@ -640,4 +900,7 @@ function renderOnce<Values>(text: string, values: Values, options?: template.Str
 These declarations **do not parse template strings or validate incoming JSON at runtime**.
 They check the supplied input shape, not that a database template references the same keys.
 Use [`renderer.placeholderNames`](#rendererplaceholdernames) to check for supported names and validate application data
-separately. [`MissingPolicy`](#missing-value-policies) describes the missing-value policies. [`DelimiterOptions`](#compiler-parameters) describes the delimiters, and [`Options`](#compiler-parameters) includes the output and missing-value settings. [`MissingValueError`](#missing-value-error) describes structured errors.
+separately. [`MissingResolver`](#resolve-missing-values) describes the resolver callback.
+[`DelimiterOptions`](#compiler-parameters) describes the delimiters, and [`Options`](#compiler-parameters)
+includes the output mode, resolver and [required names](#require-placeholder-values).
+[`MissingValueError`](#missing-value-error) describes structured errors.

@@ -7,9 +7,9 @@ function examples(template) {
     (name) => !supportedFields.has(name)
   );
   const sampleValues = { recipientName: 'Guest', listingTitle: 'Garden tidy-up' };
-  const missing = template(messageText).missingNames(sampleValues);
-  const preview = template(messageText, { missing: 'preserve' })(sampleValues);
-  const renderNotification = template(messageText, { missing: 'throw' });
+  const missing = template(messageText).findMissingNames(sampleValues);
+  const preview = template(messageText, { resolveMissing: (_name, placeholder) => placeholder })(sampleValues);
+  const renderNotification = template(messageText, { requiredNames: 'all' });
   let errorCode, missingPlaceholderName;
   try {
     renderNotification(sampleValues);

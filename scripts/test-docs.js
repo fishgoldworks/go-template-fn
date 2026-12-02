@@ -169,6 +169,13 @@ test('production README follows the shared schema with complete navigation and v
   );
 });
 
+test('README Contents stays flat while the API reference links to selected subsections', () => {
+  const root = path.resolve(__dirname, '..');
+  const contents = (name) => fs.readFileSync(path.join(root, name), 'utf8').split('## Contents\n')[1].split('\n## ')[0];
+  assert.doesNotMatch(contents('README.md'), /^ +-/m);
+  assert.match(contents('docs/API.md'), /^ {2}- \[Resolve missing values\]\(#resolve-missing-values\)$/m);
+});
+
 test('documentation checks reject shared README layout regressions', () => {
   const root = path.resolve(__dirname, '..');
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
@@ -201,20 +208,10 @@ test('repository docs keep the canonical checker and contributor entry points', 
 
 test('shared README checker accepts task navigation between usage and the API summary', () => {
   const readme = fs.readFileSync(path.resolve(__dirname, '../README.md'), 'utf8');
-  const tasks = readme
-    .replace('- [API summary](#api-summary)', '- [Common tasks](#common-tasks)\n- [API summary](#api-summary)')
-    .replace(
-      '## API summary\n',
-      '## Common tasks\n\n### Preview missing values\n\nUse the preserve policy.\n\n## API summary\n'
-    );
+  const tasks = readme.match(/^## Common tasks\n[\s\S]+?(?=^## )/m)[0];
 
-  assert.doesNotThrow(() => require('./lib/check-library-readme.cjs')(tasks, 'README.md'));
-  const misplaced = tasks
-    .replace('## Common tasks\n\n### Preview missing values\n\nUse the preserve policy.\n\n', '')
-    .replace(
-      '## TypeScript\n',
-      '## Common tasks\n\n### Preview missing values\n\nUse the preserve policy.\n\n## TypeScript\n'
-    );
+  assert.doesNotThrow(() => require('./lib/check-library-readme.cjs')(readme, 'README.md'));
+  const misplaced = readme.replace(tasks, '').replace('## TypeScript\n', tasks + '## TypeScript\n');
 
   assert.throws(() => require('./lib/check-library-readme.cjs')(misplaced, 'README.md'), /order|Common tasks/);
 });
@@ -223,15 +220,16 @@ test('API summary separates package exports from the functions and properties on
   const reference = fs.readFileSync(path.resolve(__dirname, '../docs/API.md'), 'utf8');
   const summary = reference.split('## API summary\n')[1].split('\n## ')[0];
   const rows = [...summary.matchAll(/^\| \[`([^`]+)`\]\(#([^)]*)\) \| (.+) \| (.+) \|$/gm)];
-  const helpers = Object.keys(require('..'));
+  const api = require('..');
+  const helpers = Object.keys(api).filter((key) => api[key] !== api);
   const [exportsSummary, rendererSummary] = summary.split('### Compiled renderer\n');
   assert.match(exportsSummary, /### Package exports\n/);
-  assert.match(exportsSummary, /\*\*Default export\.\*\*/);
+  assert.match(exportsSummary, /\*\*Default and named export\.\*\*/);
   assert.match(exportsSummary, /\*\*Named export\.\*\*/);
   assert.match(rendererSummary, /a variable you assign that function to/);
   assert.deepEqual(
     rows.map((row) => row[1].split('(')[0]).sort(),
-    ['template', 'renderer', 'renderer.placeholderNames', 'renderer.missingNames', ...helpers].sort()
+    ['template', 'renderer', 'renderer.placeholderNames', 'renderer.findMissingNames', ...helpers].sort()
   );
   for (const row of rows) {
     const name = row[1].split('(')[0];

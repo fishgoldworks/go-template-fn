@@ -33,7 +33,7 @@ module.exports = function optimizationContract(template) {
           const render = template(text);
           assert.equal(render(values), expected.join(''));
           assert.equal(render(values), expected.join(''));
-          assert.deepEqual(Array.from(template(text, { returnAsFragments: true })(values)), expected);
+          assert.deepEqual(Array.from(template(text, { outputMode: 'fragments' })(values)), expected);
         });
       }
       it('does not enumerate the input on ' + text, function () {
@@ -159,12 +159,12 @@ module.exports = function optimizationContract(template) {
             throw new Error('do not coerce');
           }
         };
-        const output = template(text, { returnAsFragments: true })({ a: bad, b: bad, c: bad });
+        const output = template(text, { outputMode: 'fragments' })({ a: bad, b: bad, c: bad });
         assert.ok(Array.isArray(output));
         assert.ok(Array.from(output).includes(bad));
       });
       it(name + ' does not reuse fragment arrays or prior values', function () {
-        const render = template(text, { returnAsFragments: true });
+        const render = template(text, { outputMode: 'fragments' });
         const absent = Array.from(render());
         const first = render({ a: 'A', b: 'B', c: 'C' });
         first.fill('corrupted');

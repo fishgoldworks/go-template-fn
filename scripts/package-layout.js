@@ -12,7 +12,12 @@ const consumerFiles = [
   'LICENSE.md',
   'CHANGELOG.md'
 ];
-const bundleFiles = ['dist/go-template-fn.js', 'dist/go-template-fn.min.js', 'dist/go-template-fn.min.js.map'];
+const bundleFiles = [
+  'dist/go-template-fn.js',
+  'dist/go-template-fn.js.map',
+  'dist/go-template-fn.min.js',
+  'dist/go-template-fn.min.js.map'
+];
 function getFunctionNames(directory = root) {
   const api = require(path.join(directory, 'index.js'));
   return Object.keys(api).filter((name) => typeof api[name] === 'function');
@@ -21,15 +26,16 @@ function functionEntries(directory = root) {
   const names = getFunctionNames(directory);
   const entries = {
     'index.mjs':
-      "import template from './src/template.js';\nexport default template;\n" +
-      names.map((name) => 'export const ' + name + ' = template._helpers.' + name + ';\n').join(''),
+      "import compiler from './src/template.js';\nexport default compiler;\n" +
+      names.map((name) => 'export const ' + name + ' = compiler.' + name + ';\n').join(''),
     'index.d.mts': [
-      "import template = require('./index.js');",
-      'export default template;',
+      "import compiler = require('./index.js');",
+      'export default compiler;',
       'export { ' + names.join(', ') + " } from './index.js';",
       'export type {',
       '  DelimiterOptions,',
-      '  MissingPolicy,',
+      '  OutputMode,',
+      '  MissingResolver,',
       '  Options,',
       '  StringOptions,',
       '  FragmentOptions,',
@@ -45,11 +51,11 @@ function functionEntries(directory = root) {
     ].join('\n')
   };
   for (const name of names) {
-    entries[name + '.js'] = "'use strict';\nmodule.exports = require('./src/template')._helpers." + name + ';\n';
+    entries[name + '.js'] = "'use strict';\nmodule.exports = require('./src/template')." + name + ';\n';
     entries[name + '.mjs'] =
       'import ' + name + " from './" + name + ".js';\nexport { " + name + ' };\nexport default ' + name + ';\n';
     const common =
-      "import template = require('./index');\ntype FunctionType = typeof template." +
+      "import compiler = require('./index');\ntype FunctionType = typeof compiler." +
       name +
       ';\ndeclare const ' +
       name +

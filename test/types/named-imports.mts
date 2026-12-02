@@ -3,11 +3,11 @@ import template, { render } from 'go-template-fn';
 function check(value: unknown, expected: unknown) {
   if (JSON.stringify(value) !== JSON.stringify(expected)) throw new Error('Emitted TypeScript consumer failed');
 }
-const greet = template<{ name: string }>('Hello ${name}', { missing: 'throw' });
+const greet = template<{ name: string }>('Hello ${name}', { requiredNames: 'all' });
 const greeting: string = greet({ name: 'Michael' });
-const fragments: unknown[] = render<{ count: number }>('Count ${count}', { count: 7 }, { returnAsFragments: true });
+const fragments: unknown[] = render<{ count: number }>('Count ${count}', { count: 7 }, { outputMode: 'fragments' });
 const names: readonly string[] = template('${x}/${y}/${x}').placeholderNames;
-const missing: string[] = template('${x}/${y}').missingNames({ x: undefined });
+const missing: string[] = template('${x}/${y}').findMissingNames({ x: undefined });
 check(greeting, 'Hello Michael');
 check(fragments, ['Count ', 7]);
 check(names, ['x', 'y']);
@@ -30,7 +30,7 @@ function renderRows<Values>(text: string, rows: readonly Values[]): string[] {
   return rows.map(template<Values>(text));
 }
 function renderFragmentRows<Values>(text: string, rows: readonly Values[]): unknown[][] {
-  return rows.map(template<Values>(text, { returnAsFragments: true }));
+  return rows.map(template<Values>(text, { outputMode: 'fragments' }));
 }
 function renderConfiguredRows<Values>(text: string, rows: readonly Values[], options: template.Options) {
   const result: (string | unknown[])[] = rows.map(template<Values>(text, options));
@@ -42,8 +42,8 @@ check(renderFragmentRows('Hello ${name}', rows), [
   ['Hello ', 'Ada'],
   ['Hello ', 'Michael']
 ]);
-check(renderConfiguredRows('${name}', rows, { returnAsFragments: true }), [['Ada'], ['Michael']]);
-check(renderConfiguredRows('${name}', rows, { returnAsFragments: false }), ['Ada', 'Michael']);
+check(renderConfiguredRows('${name}', rows, { outputMode: 'fragments' }), [['Ada'], ['Michael']]);
+check(renderConfiguredRows('${name}', rows, { outputMode: 'string' }), ['Ada', 'Michael']);
 check(renderRows<{ name: string } | undefined>('Hello ${name}', [undefined, { name: 'Ada' }]), ['Hello ', 'Hello Ada']);
 console.log('Generic ESM renderer callbacks passed');
 
@@ -72,8 +72,8 @@ function checkRendererUnions(
 function checkConcreteRendererRegressions(fragmentMode: boolean) {
   const row = { name: 'Ada' };
   const text = template<ConsumerRow>('${name}');
-  const fragment = template<ConsumerRow>('${name}', { returnAsFragments: true });
-  const dynamic = template<ConsumerRow>('${name}', { returnAsFragments: fragmentMode });
+  const fragment = template<ConsumerRow>('${name}', { outputMode: 'fragments' });
+  const dynamic = template<ConsumerRow>('${name}', { outputMode: fragmentMode ? 'fragments' : 'string' });
   const textArgs: Parameters<typeof text> = [row];
   const fragmentArgs: Parameters<typeof fragment> = [row];
   const dynamicArgs: Parameters<typeof dynamic> = [row];
@@ -85,8 +85,10 @@ function checkConcreteRendererRegressions(fragmentMode: boolean) {
   checkRendererRegression(dynamicOutput, fragmentMode ? ['Ada'] : 'Ada');
 
   const optionalText = template<ConsumerRow | undefined>('${name}');
-  const optionalFragment = template<ConsumerRow | undefined>('${name}', { returnAsFragments: true });
-  const optionalDynamic = template<ConsumerRow | undefined>('${name}', { returnAsFragments: fragmentMode });
+  const optionalFragment = template<ConsumerRow | undefined>('${name}', { outputMode: 'fragments' });
+  const optionalDynamic = template<ConsumerRow | undefined>('${name}', {
+    outputMode: fragmentMode ? 'fragments' : 'string'
+  });
   const noTextArgs: Parameters<typeof optionalText> = [];
   const noFragmentArgs: Parameters<typeof optionalFragment> = [];
   const noDynamicArgs: Parameters<typeof optionalDynamic> = [];
@@ -96,8 +98,8 @@ function checkConcreteRendererRegressions(fragmentMode: boolean) {
   checkRendererUnions(optionalText, optionalFragment, optionalDynamic, 'Ada', fragmentMode);
   checkRendererUnions(
     template<ConsumerId | undefined>('${id}'),
-    template<ConsumerId | undefined>('${id}', { returnAsFragments: true }),
-    template<ConsumerId | undefined>('${id}', { returnAsFragments: fragmentMode }),
+    template<ConsumerId | undefined>('${id}', { outputMode: 'fragments' }),
+    template<ConsumerId | undefined>('${id}', { outputMode: fragmentMode ? 'fragments' : 'string' }),
     '42',
     fragmentMode
   );
@@ -130,7 +132,10 @@ const oneShotDefaults: template.OneShotArguments<ConsumerRow> = [{ name: 'Ada' }
 checkRendererRegression(renderOnce('Hello ${name}', { name: 'Ada' }), 'Hello Ada');
 checkRendererRegression(renderOnce('Hello ${name}', { name: 'Ada' }, undefined), 'Hello Ada');
 checkRendererRegression(renderOnce('Hello ${name}', { name: 'Ada' }, null), 'Hello Ada');
-checkRendererRegression(renderOnce('Hello ${name}', {}, { missing: 'preserve' }), 'Hello ${name}');
+checkRendererRegression(
+  renderOnce('Hello ${name}', {}, { resolveMissing: (_name, placeholder) => placeholder }),
+  'Hello ${name}'
+);
 checkRendererRegression(renderOnce<ConsumerRow | undefined>('Hello ${name}', undefined), 'Hello ');
 checkRendererRegression(render<ConsumerRow>('Hello ${name}', ...oneShotDefaults), 'Hello Ada');
 console.log('Generic one-shot options passed');
@@ -142,4 +147,7 @@ function makeOneShotArguments<Values>(
   return [values, options];
 }
 checkRendererRegression(render<ConsumerRow>('Hello ${name}', ...makeOneShotArguments({ name: 'Ada' })), 'Hello Ada');
-checkRendererRegression(render('Hello ${name}', ...makeOneShotArguments({}, { missing: 'preserve' })), 'Hello ${name}');
+checkRendererRegression(
+  render('Hello ${name}', ...makeOneShotArguments({}, { resolveMissing: (_name, placeholder) => placeholder })),
+  'Hello ${name}'
+);

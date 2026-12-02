@@ -1,6 +1,11 @@
 // Shared by fresh Node processes, VM realms and browser pages; keep Node 8 syntax.
 var templateCapabilities = (function () {
   'use strict';
+
+  function preservePlaceholder(_name, placeholder) {
+    return placeholder;
+  }
+
   var optionalGlobals = ['Symbol', 'BigInt', 'Proxy', 'Reflect', 'Map', 'Set', 'WeakMap', 'WeakSet', 'Promise', 'Intl'];
   var optionalMembers = [
     'Symbol.toPrimitive',
@@ -118,11 +123,24 @@ var templateCapabilities = (function () {
     same(template('literal')(), 'literal', 'constant template');
     same(template.render('${x}/${x}', { x: 7 }), '7/7', 'one-shot rendering');
     same(template('${ x }/${y}/${x}').placeholderNames.join(','), 'x,y', 'unique names');
-    same(template('${x}/${y}').missingNames({ x: undefined }).join(','), 'y', 'presence');
-    same(template('${ x }', { missing: 'preserve' })({}), '${ x }', 'preserve policy');
+    same(template('${x}/${y}').findMissingNames({ x: undefined }).join(','), 'y', 'presence');
+    same(template('${ x }', { resolveMissing: preservePlaceholder })({}), '${ x }', 'preserve policy');
+    same(template('${x}/${x}', { resolveMissing: 'throw' })(), 'throw/throw', 'literal replacement');
+    var markers = [];
+    var rawMissing = template('${ x }/${y}/${x}', {
+      outputMode: 'fragments',
+      resolveMissing: function (name, placeholder) {
+        markers.push(name + ':' + placeholder);
+        return name === 'x' ? fixture.symbol : fixture.bigint;
+      }
+    })();
+    same(markers.join(','), 'x:${ x },y:${y},x:${x}', 'resolver occurrence order and exact markers');
+    same(rawMissing[0], fixture.symbol, 'resolver symbol or undefined identity');
+    same(rawMissing[2], fixture.bigint, 'resolver bigint or undefined identity');
+    same(rawMissing[4], fixture.symbol, 'repeated resolver value identity');
     throws(
       function () {
-        template('${x}', { missing: 'throw' })({});
+        template('${x}', { requiredNames: 'all' })({});
       },
       function (error) {
         return (
@@ -134,21 +152,31 @@ var templateCapabilities = (function () {
       },
       'missing error'
     );
-    [1, [], { startTag: '' }, { returnAsFragments: null }, { missing: 'invalid' }].forEach(function (options) {
-      throws(
-        function () {
-          template('${x}', options);
-        },
-        function (error) {
-          return error.name === 'TypeError';
-        },
-        'invalid options'
-      );
-    });
+    [1, [], { startTag: '' }, { outputMode: null }, { requiredNames: 1 }, { resolveMissing: 1 }].forEach(
+      function (options) {
+        throws(
+          function () {
+            template('${x}', options);
+          },
+          function (error) {
+            return error.name === 'TypeError';
+          },
+          'invalid options'
+        );
+      }
+    );
     var special = Object.create(null);
     special.__proto__ = 'safe';
     special.constructor = 'key';
     same(template('${__proto__}/${constructor}')(special), 'safe/key', 'dictionary keys');
+    same(
+      template('${__proto__}/${constructor}/${ x }', {
+        requiredNames: ['__proto__', 'constructor'],
+        resolveMissing: preservePlaceholder
+      })(special),
+      'safe/key/${ x }',
+      'required dictionary keys and optional replacement'
+    );
     same(template('${x}')(Object.create({ x: 'inherited' })), '', 'own properties only');
     var error = new Error('caller failure');
     var calls = 0;
@@ -161,12 +189,12 @@ var templateCapabilities = (function () {
     var fn = function () {
       throw error;
     };
-    var renderer = template('${x}/${x}', { returnAsFragments: true });
+    var renderer = template('${x}/${x}', { outputMode: 'fragments' });
     var fragments = renderer({ x: raw });
     same(fragments[0], raw, 'first fragment identity');
     same(fragments[2], raw, 'repeated fragment identity');
     same(calls, 0, 'fragment conversion skipped');
-    same(template('${x}', { returnAsFragments: true })({ x: fn })[0], fn, 'function identity');
+    same(template('${x}', { outputMode: 'fragments' })({ x: fn })[0], fn, 'function identity');
     assert(renderer({ x: raw }) !== fragments, 'fresh fragment arrays');
     same(template('${x}/${x}')({ x: raw }), 'X/X', 'per-occurrence conversion');
     same(calls, 2, 'conversion count');
@@ -189,7 +217,7 @@ var templateCapabilities = (function () {
         return raw;
       }
     });
-    same(template('${x}').missingNames(values).length, 0, 'getter-free inspection');
+    same(template('${x}').findMissingNames(values).length, 0, 'getter-free inspection');
     same(order.length, 0, 'inspection does not read values');
     same(template('${x}/${x}')(values), 'X/X', 'getter rendering');
     same(order.join(','), 'get', 'one read per distinct name');
@@ -244,10 +272,10 @@ var templateCapabilities = (function () {
           },
           'symbol conversion'
         );
-        same(template(text, { returnAsFragments: true })({ x: fixture.symbol })[0], fixture.symbol, 'symbol identity');
+        same(template(text, { outputMode: 'fragments' })({ x: fixture.symbol })[0], fixture.symbol, 'symbol identity');
       }
       if (fixture.bigint !== undefined) {
-        same(template(text, { returnAsFragments: true })({ x: fixture.bigint })[0], fixture.bigint, 'bigint identity');
+        same(template(text, { outputMode: 'fragments' })({ x: fixture.bigint })[0], fixture.bigint, 'bigint identity');
         same(
           template(text)({ x: fixture.bigint, y: 7, z: 7, w: 7 }),
           text.replace(/\$\{\w\}/g, '7'),
@@ -265,7 +293,7 @@ var templateCapabilities = (function () {
         hooked[fixture.primitiveKey] = function () {
           throw error;
         };
-        same(template(text, { returnAsFragments: true })({ x: hooked })[0], hooked, 'hooked fragment identity');
+        same(template(text, { outputMode: 'fragments' })({ x: hooked })[0], hooked, 'hooked fragment identity');
         throws(
           function () {
             template(text)({ x: hooked });
@@ -298,14 +326,14 @@ var templateCapabilities = (function () {
       );
       throws(
         function () {
-          template('${x}').missingNames(proxy);
+          template('${x}').findMissingNames(proxy);
         },
         function (e) {
           return e === error;
         },
         'proxy descriptor error'
       );
-      same(template('${x}', { returnAsFragments: true })({ x: proxy })[0], proxy, 'proxy identity');
+      same(template('${x}', { outputMode: 'fragments' })({ x: proxy })[0], proxy, 'proxy identity');
     }
     fixture.missing.forEach(function (name) {
       var parts = name.split('.');

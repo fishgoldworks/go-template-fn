@@ -84,7 +84,7 @@ test('absence checks reject eager and deferred optional-native dependencies', ()
   assert.throws(
     () =>
       fresh('src/template.js', 'commonjs', 'without-Reflect.get', (code) =>
-        code.replace('function missingNames(values) {', 'function missingNames(values) { Reflect.get({}, "x");')
+        code.replace('function findMissingNames(values) {', 'function findMissingNames(values) { Reflect.get({}, "x");')
       ),
     /Reflect.get is not a function/
   );

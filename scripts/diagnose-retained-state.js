@@ -1,5 +1,7 @@
 'use strict';
 
+const preservePlaceholder = (_name, placeholder) => placeholder;
+
 // Diagnostic observations only: GC timing and heap deltas are not portable CI thresholds.
 // Run with: node --expose-gc scripts/diagnose-retained-state.js [library-file]
 // Add --snapshot to inspect a V8 parent-string edge. The temporary snapshot is removed.
@@ -51,18 +53,18 @@ async function lifetimes() {
     ['triple', '${a}/${b}/${c}'],
     ['repeated', '${a}/${a}'],
     ['general', '${a}/${b}/${c}/${d}'],
-    ['preserve', '${a}/${absent}', { missing: 'preserve' }],
-    ['throw', '${a}/${b}', { missing: 'throw' }],
-    ['raw', '${a}/${a}', { returnAsFragments: true }],
-    ['raw preserve', '${a}/${absent}', { returnAsFragments: true, missing: 'preserve' }],
-    ['raw throw', '${a}', { returnAsFragments: true, missing: 'throw' }]
+    ['preserve', '${a}/${absent}', { resolveMissing: preservePlaceholder }],
+    ['throw', '${a}/${b}', { requiredNames: 'all' }],
+    ['raw', '${a}/${a}', { outputMode: 'fragments' }],
+    ['raw preserve', '${a}/${absent}', { outputMode: 'fragments', resolveMissing: preservePlaceholder }],
+    ['raw throw', '${a}', { outputMode: 'fragments', requiredNames: 'all' }]
   ];
   const results = [];
   for (const [name, text, config] of scenarios) {
     const state = setup(text, config);
     await collect();
     const holdingOutput = observe(state.refs);
-    if (config && config.returnAsFragments) assert.equal(state.output[0], state.refs.payload.deref());
+    if (config && config.outputMode === 'fragments') assert.equal(state.output[0], state.refs.payload.deref());
     state.output = null;
     await collect();
     const afterOutputRelease = observe(state.refs);
@@ -79,9 +81,9 @@ async function footprints() {
     ['greeting', 'Hi ${a}!'],
     ['ten distinct', unique],
     ['100 repetitions', repeated],
-    ['raw repetitions', repeated, { returnAsFragments: true }],
-    ['preserve', unique, { missing: 'preserve' }],
-    ['throw', unique, { missing: 'throw' }]
+    ['raw repetitions', repeated, { outputMode: 'fragments' }],
+    ['preserve', unique, { resolveMissing: preservePlaceholder }],
+    ['throw', unique, { requiredNames: 'all' }]
   ];
   const values = { a: 'A' };
   for (let i = 0; i < 10; i++) values['k' + i] = 'V';

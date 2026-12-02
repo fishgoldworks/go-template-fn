@@ -7,7 +7,8 @@ const { consumerManifest } = require('./package-layout');
 const checkReadme = require('./lib/check-library-readme.cjs');
 function referenceCoverage(api, text) {
   if (typeof api !== 'function') throw new TypeError('The public template export must be callable.');
-  const names = ['template', ...Object.keys(api).map((name) => 'template.' + name)];
+  const helpers = Object.keys(api).filter((name) => api[name] !== api);
+  const names = ['template', ...helpers.map((name) => 'template.' + name)];
   // An empty compilation safely exposes the public returned renderer.
   const renderer = api();
   if (typeof renderer === 'function') {
@@ -39,7 +40,7 @@ function referenceCoverage(api, text) {
   const covered = names.length - missing.length;
   return { total: names.length, covered, missing, percent: String(Math.round((100 * covered) / names.length)) };
 }
-function render(template, pkg, api, reference) {
+function render(template, pkg, api, { reference, tocSubsections = [] } = {}) {
   // This explicit URL marker also expands in HTML; template-language examples stay literal.
   const text = template
     .replace(/\r\n/g, '\n')
@@ -67,10 +68,7 @@ function render(template, pkg, api, reference) {
     if (match[1].length === 2 && title !== 'Contents') {
       headings.push(`- [${title}](#${slug}${count ? '-' + count : ''})`);
     }
-    if (
-      match[1].length === 3 &&
-      ['Missing-value policies', 'Renderer behaviour', 'Optional typed values'].includes(title)
-    )
+    if (match[1].length === 3 && tocSubsections.includes(title))
       headings.push(`  - [${title}](#${slug}${count ? '-' + count : ''})`);
   }
   const coverage = api ? referenceCoverage(api, reference || text) : null;
@@ -135,10 +133,12 @@ function generate({ root = path.resolve(__dirname, '..'), check = false } = {}) 
     () => '\n'
   );
   const api = /\{\{DOCS_/.test(prose + referenceProse) ? require(path.join(root, 'index.js')) : undefined;
-  const reference = render(referenceTemplate, pkg, api);
+  const reference = render(referenceTemplate, pkg, api, {
+    tocSubsections: ['Resolve missing values', 'Renderer behaviour', 'Optional typed values']
+  });
   if (prose.split('{{API_SUMMARY}}').length !== 2) throw Error('The README needs exactly one API summary field.');
   const overview = mapProse(template, (part) => part.replace('{{API_SUMMARY}}', () => summaryTables(reference)));
-  const documents = { 'README.md': render(overview, pkg, api, reference), 'docs/API.md': reference };
+  const documents = { 'README.md': render(overview, pkg, api, { reference }), 'docs/API.md': reference };
   for (const [name, output] of Object.entries(documents)) {
     const target = path.join(root, name);
     if (check) {

@@ -127,6 +127,7 @@ test('npm-launched test command executes its tests instead of inheriting the par
 test('artifact command cannot approve a failing nested consumer test', (t) => {
   const directory = fixture(t);
   for (const name of [
+    'index.js',
     'package.json',
     'LICENSE.md',
     'scripts/test-artifacts.js',

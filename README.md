@@ -1,6 +1,6 @@
 # Go Template
 
-**Compile literal placeholders into reusable string or raw-fragment renderers.**
+**Compile templates with literal placeholders into reusable renderers that return strings or raw fragments.**
 
 [![Source line coverage](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)](#development)
 [![Documentation](https://img.shields.io/badge/docs-100%25-brightgreen.svg)](docs/API.md)
@@ -8,9 +8,9 @@
 - **Version:** [2.0.0](CHANGELOG.md)
 - **Licence:** [MIT](LICENSE.md)
 
-Compile a template once with the [default export](docs/API.md#templatetext-options), then call the [returned renderer](docs/API.md#renderervalues) with different values. Placeholders are literal property names, and output can be a string or a fresh array of raw fragments.
+Compile a template once with [`template`](docs/API.md#templatetext-options), then call the [returned renderer](docs/API.md#renderervalues) with different values. Placeholders are literal property names, and output can be a string or a fresh array of raw fragments.
 
-Use [`render`](docs/API.md#templaterendertext-values-options) for a single render. Read [`renderer.placeholderNames`](docs/API.md#rendererplaceholdernames) to list the compiled names and call [`renderer.missingNames(values?)`](docs/API.md#renderermissingnamesvalues) to find the names absent from your values.
+Use [`render`](docs/API.md#templaterendertext-values-options) for a single render. Read [`renderer.placeholderNames`](docs/API.md#rendererplaceholdernames) to list the compiled names and call [`renderer.findMissingNames(values)`](docs/API.md#rendererfindmissingnamesvalues) to find which names are absent from a sample values object.
 
 No runtime dependencies. TypeScript declarations included.
 
@@ -20,6 +20,7 @@ No runtime dependencies. TypeScript declarations included.
 
 - [Installation](#installation)
 - [Usage](#usage)
+- [Common tasks](#common-tasks)
 - [API summary](#api-summary)
 - [Behaviour](#behaviour)
 - [TypeScript](#typescript)
@@ -48,7 +49,7 @@ yarn add go-template-fn
 <!-- prettier-ignore -->
 | Environment | Requirement |
 | --- | --- |
-| CommonJS | Node.js >=8.0.0 through the package root and helper subpaths. |
+| CommonJS | Node.js >=8.0.0 through the package root and function subpaths. |
 | ES modules | Native default and named imports work on Node.js 14.13.0 or later, or Node.js 12.20.0+ within 12.x. |
 | Browser | Bundles use a webpack ES2015 wrapper and require a compatible host. |
 
@@ -66,57 +67,45 @@ compatibility. Browser bundles still require ES2015 syntax support, and the rele
 
 ### ES modules
 
-Choose a local name for the default import. Here, `compileTemplate` is the imported
-compiler and `greet` holds the renderer it returns.
+Import the `template` compiler and store its returned renderer in a variable such as `greet`.
 
 <!-- prettier-ignore -->
 ```javascript
-import compileTemplate from "go-template-fn";
+import { template } from "go-template-fn";
 
-const greet = compileTemplate("Hello, ${name}!");
+const greet = template("Hello, ${name}!");
 greet({ name: "Guest" });                      // => "Hello, Guest!"
 ```
 
-For a single render, import [`render`](docs/API.md#templaterendertext-values-options).
-
-<!-- prettier-ignore -->
-```javascript
-import { render } from "go-template-fn";
-
-render("Hello ${name}", { name: "Visitor" });  // => "Hello Visitor"
-```
-
-The package also supplies `.render` on the compiler function. If you import the compiler
-as `compileTemplate`, call that helper as `compileTemplate.render(...)`.
-Reassigning the property leaves the named and subpath imports bound to the original helper.
+The default import, such as `import compileTemplate from "go-template-fn"`, gives you the same compiler.
 
 ### CommonJS
 
 <!-- prettier-ignore -->
 ```javascript
-const template = require("go-template-fn");
+const { template } = require("go-template-fn");
 
 const greet = template("Hello, ${name}!");
 greet({ name: "Guest" });                      // => "Hello, Guest!"
-greet({ name: "Reader" });                     // => "Hello, Reader!"
-
-const values = { name: "Visitor" };
-template.render("Hello, ${name}!", values);    // => "Hello, Visitor!"
 ```
+
+`require("go-template-fn")` also returns the callable compiler directly.
 
 ### Function subpaths
 
-Import [`render`](docs/API.md#templaterendertext-values-options) directly when you only need one-shot rendering.
+Import a single function from its subpath.
 
 <!-- prettier-ignore -->
 ```javascript
-import render from "go-template-fn/render";
+import template from "go-template-fn/template";
 
-render("Hello ${name}", { name: "Visitor" });  // => "Hello Visitor"
+const greet = template("Hello, ${name}!");
+greet({ name: "Guest" });                      // => "Hello, Guest!"
 ```
 
-The subpath also supports a named ES module import and returns the callable function
-through CommonJS `require`.
+The `go-template-fn/template` and `go-template-fn/render` subpaths support default
+and named ES module imports. CommonJS `require` returns the callable function
+directly. Each subpath shares function identity with the root export.
 
 ### Browser
 
@@ -140,6 +129,54 @@ The UMD bundle exposes [`template`](docs/API.md#templatetext-options) as a brows
 support CommonJS and AMD hosts. The browser bundles retain webpack's existing ES2015
 wrapper syntax. Source and bundles require no network access at runtime.
 
+## Common tasks
+
+<!-- prettier-ignore -->
+| Task | API |
+| --- | --- |
+| [Render a template once](#render-a-template-once) | [`render()`](docs/API.md#templaterendertext-values-options) |
+| [Require a value for every placeholder](#require-a-value-for-every-placeholder) | [`render()`](docs/API.md#templaterendertext-values-options), [`requiredNames`](docs/API.md#require-placeholder-values) |
+| [Keep missing placeholders visible in a preview](#keep-missing-placeholders-visible-in-a-preview) | [`render()`](docs/API.md#templaterendertext-values-options), [`resolveMissing`](docs/API.md#resolve-missing-values) |
+
+### Render a template once
+
+Pass the template and its values to `render`. Pass compilation options as the third argument when needed.
+
+<!-- prettier-ignore -->
+```javascript
+import { render } from "go-template-fn";
+
+render("Hello ${name}", { name: "Visitor" });  // => "Hello Visitor"
+```
+
+The compiler's read-only `.render` property gives you the same function as the named `render` export.
+
+### Require a value for every placeholder
+
+Set `requiredNames: "all"` to stop at the first absent placeholder. Pass an array
+of names to require only those placeholders.
+
+<!-- prettier-ignore -->
+```javascript
+import { render } from "go-template-fn";
+
+render("Status: ${state}", {}, { requiredNames: "all" });  // => throws MissingValueError
+```
+
+### Keep missing placeholders visible in a preview
+
+Return the original marker from the resolver. Use the original template again when more values arrive.
+
+<!-- prettier-ignore -->
+```javascript
+import { render } from "go-template-fn";
+
+const text = "${product} / ${price}";
+render(text, { product: "Desk" }, { resolveMissing: (_name, marker) => marker });  // => "Desk / ${price}"
+```
+
+See [resolver examples](docs/API.md#resolve-missing-values) for fixed replacements and per-placeholder defaults.
+
 ## API summary
 
 See the **[full API documentation](docs/API.md)** for parameters, return values, errors and examples.
@@ -150,16 +187,16 @@ See the **[full API documentation](docs/API.md)** for parameters, return values,
 
 | API | Description | Returns |
 | --- | --- | --- |
-| [`template(text?, options?)`](docs/API.md#templatetext-options) | **Default export.** Compiles a template into a reusable renderer. `template` is the local name used here for the imported function. | **`Function`** — `(values?) => string \| unknown[]`<br><br>A reusable [`renderer`](docs/API.md#renderervalues). When called, it returns a string by default or a fresh raw-fragment array when compiled with [`returnAsFragments`](docs/API.md#compiler-parameters) set to `true`. |
-| [`render(text?, values?, options?)`](docs/API.md#templaterendertext-values-options) | **Named export.** Renders a template once. The package also makes it available as the `.render` property of the default export, for example `template.render(...)`. | **`string \| unknown[]`**<br><br>The rendered string, or a fresh raw-fragment array when compiled with [`returnAsFragments`](docs/API.md#compiler-parameters) set to `true`. |
+| [`template(text?, options?)`](docs/API.md#templatetext-options) | **Default and named export.** Compiles a template into a reusable renderer. | **`Function`** — `(values?) => string \| unknown[]`<br><br>A reusable [`renderer`](docs/API.md#renderervalues). The result is a string by default or a fresh raw-fragment array with [`outputMode: "fragments"`](docs/API.md#compiler-parameters). |
+| [`render(text?, values?, options?)`](docs/API.md#templaterendertext-values-options) | **Named export.** Renders a template once. The read-only `.render` property of the default export exposes the same helper, for example `template.render(...)`. | **`string \| unknown[]`**<br><br>The rendered string, or a fresh raw-fragment array with [`outputMode: "fragments"`](docs/API.md#compiler-parameters). |
 
 ### Compiled renderer
 
 | API | Description | Returns |
 | --- | --- | --- |
-| [`renderer(values?)`](docs/API.md#renderervalues) | Calls a function returned by the compiler. `renderer` stands for a variable you assign that function to, such as `greet`. | **`string \| unknown[]`**<br><br>The rendered string, or a fresh raw-fragment array when compiled with `returnAsFragments: true`. |
+| [`renderer(values?)`](docs/API.md#renderervalues) | Calls a function returned by the compiler. `renderer` stands for a variable you assign that function to, such as `greet`. | **`string \| unknown[]`**<br><br>The rendered string, or a fresh raw-fragment array with `outputMode: "fragments"`. |
 | [`renderer.placeholderNames`](docs/API.md#rendererplaceholdernames) | Lists the unique placeholder names in the compiled template. | **`readonly string[]`**<br><br>A snapshot in first-occurrence order. |
-| [`renderer.missingNames(values?)`](docs/API.md#renderermissingnamesvalues) | Lists the compiled placeholder names absent from the supplied values. | **`string[]`**<br><br>A fresh array of missing names in first-occurrence order. |
+| [`renderer.findMissingNames(values)`](docs/API.md#rendererfindmissingnamesvalues) | Lists the compiled placeholder names absent from a supplied values object. | **`string[]`**<br><br>A fresh array of missing names in first-occurrence order. |
 
 ## Behaviour
 
@@ -170,12 +207,16 @@ read once per render; repeated object values can still be converted more than on
 Names are literal and case-sensitive. There is no expression evaluation, dotted-path
 lookup, recursive substitution or global template cache.
 
-### Choose a missing-value policy
+### Resolve missing values
 
-Missing values become empty text by default. Use `missing: "preserve"` for previews
-or `missing: "throw"` to reject incomplete data. Re-render the original template
-with current values for every preview. Explicit `null` and `undefined` properties
-count as supplied values. Getters, proxy traps and conversion errors propagate.
+Absent optional values become empty text in string mode or `null` in fragment mode by
+default. Set `resolveMissing` to a string for a fixed replacement or to a function
+that receives the placeholder name and exact marker. Return the marker to preserve it
+in a preview. An absent required placeholder throws `MissingValueError` when reached.
+Own enumerable properties containing `null` or `undefined` count as supplied values.
+Re-render the original template with current values for every preview. See the
+[required names](docs/API.md#require-placeholder-values) and
+[resolver examples](docs/API.md#resolve-missing-values).
 
 ### Render text safely
 
@@ -183,32 +224,32 @@ Output is **not HTML-escaped or sanitised**. Use `textContent` for plain text;
 untrusted values need context-specific protection before use in `innerHTML`.
 Fragment mode preserves raw values and provides no automatic HTML safety.
 
-See [Behaviour](docs/API.md#behaviour) for missing-value policies,
+See [Behaviour](docs/API.md#behaviour) for missing-value resolution,
 renderer semantics and error contracts.
 
 ## TypeScript
 
 TypeScript declarations are included; no separate `@types` package is required.
-Literal fragment flags narrow the renderer's return type:
+Literal output modes narrow the renderer's return type.
 
 ```typescript
 import template = require('go-template-fn');
 
 const text: string = template('${name}')({ name: 'Guest' });
 const fragments: unknown[] = template('${name}', {
-  returnAsFragments: true
+  outputMode: 'fragments'
 })({ name: 'Guest' });
 
-const options: template.Options = { returnAsFragments: Math.random() > 0.5 };
+const options: template.Options = { outputMode: Math.random() > 0.5 ? 'fragments' : 'string' };
 const result: string | unknown[] = template('${name}', options)({ name: 'Guest' });
 ```
 
 Optional generic input types check renderer values, but do not parse template strings
 or validate incoming data at runtime. CommonJS, default and named ES module imports,
-helper subpaths and browser globals are supported. TypeScript 4.3.5 or later is required;
+focused imports and browser globals are supported. TypeScript 4.3.5 or later is required;
 use Node16/NodeNext or Bundler resolution on compilers that support those modes, or legacy
 Node resolution with `esModuleInterop` for default imports. See [TypeScript](docs/API.md#typescript)
-for typed values, fragment flags and declaration limits, and the
+for typed values, output modes and declaration limits, and the
 [compiler matrix](https://github.com/fishgoldworks/go-template-fn/blob/master/CONTRIBUTING.md#typescript-compatibility)
 for tested versions.
 
@@ -223,13 +264,10 @@ const first = status({ state: "Ready" });    // => "Status: Ready"
 const second = status({ state: "Paused" });  // => "Status: Paused"
 ```
 
-Under the default `missing: "empty"` policy, the compiler selects specialised string
-renderers for common short messages and repeated single-name placeholders. Preserve and
-throw policies select separate paths at compilation; default render loops do not dispatch
-on the policy at each substitution. Own-enumerable lookup, one read per distinct name, getter order,
-per-occurrence object conversion, errors, and fresh raw-fragment arrays retain the same
-contract. General rendering remains linear in the referenced names and output fragments,
-not in the number of unrelated properties supplied by the caller.
+With the default resolver behaviour, the compiler selects specialised string renderers
+for common short messages and repeated single-name placeholders. It selects the rendering
+path during compilation. During rendering, it checks referenced names and writes output
+fragments. A function supplied as `resolveMissing` runs once per absent optional occurrence.
 
 Workloads and byte-for-byte baseline implementations remain under `benchmarks/` for
 repeatable local comparisons. Fast rendering can cost more compilation work and larger
@@ -239,12 +277,19 @@ See the [development guide](https://github.com/fishgoldworks/go-template-fn/blob
 
 ## Migration
 
-Version 2.0.0 includes breaking validation and getter-order changes. Follow the
-migration notes in [CHANGELOG.md](CHANGELOG.md) before upgrading from 1.x.
+These changes apply when upgrading from 1.1.0.
+
+- Replace `returnAsFragments: true` with [`outputMode: "fragments"`](docs/API.md#compiler-parameters). For `false`, use `outputMode: "string"` or omit the option.
+- Convert text inputs to strings where needed. Use an options object and nonempty string delimiters. See [compiler validation](docs/API.md#templatetext-options).
+- Remove any unrelated data stored under [`resolveMissing`](docs/API.md#resolve-missing-values) or [`requiredNames`](docs/API.md#require-placeholder-values). The compiler now recognises both options.
+- If getters depend on key enumeration order, prepare a plain values object before rendering. The renderer now reads each referenced property once in first-occurrence order. See [renderer behaviour](docs/API.md#renderer-behaviour).
+- Upgrade older Node.js environments to the [supported minimum](#runtime-support). CommonJS requires Node.js 8.0.0 or later. Native ESM requires Node.js 14.13.0 or later, or Node.js 12.20.0 and later within 12.x.
+
+See the [2.0.0 breaking changes](CHANGELOG.md#breaking-changes) for details.
 
 ## Development
 
-Development uses npm and Node.js 22.16 or later, with TypeScript 5.8.3 pinned for contributor commands. This is separate from
+Development uses npm and Node.js 22.16.0 or later within 22.x, or Node.js 24 or later. The contributor compiler is TypeScript 5.8.3. This is separate from
 [consumer runtime support](#runtime-support).
 
 ```sh

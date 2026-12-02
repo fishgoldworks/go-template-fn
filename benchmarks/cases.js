@@ -19,7 +19,7 @@ const large = values.map((value) => {
 });
 const unique = (count) => Array.from({ length: count }, (_, i) => 'p${k' + i + '}').join('|');
 const repeated = (count) => Array(count).fill('${a}').join('/');
-const fragments = { returnAsFragments: true };
+const fragments = { outputMode: 'fragments' };
 const cases = [
   { name: 'render constant', text: 'plain constant text', values },
   { name: 'render single only', text: '${a}', values },
@@ -97,4 +97,8 @@ const cases = [
   { name: 'compile and render repeated', text: repeated(100), values, mode: 'both' },
   { name: 'compile and render greeting', text: 'Hello ${a}!', values, mode: 'both' }
 ];
-module.exports = cases;
+module.exports = function benchmarkCases(template) {
+  // Historical comparison fixtures select fragments with the 1.1.0 option.
+  const fragmentOptions = Array.isArray(template('probe', fragments)()) ? fragments : { returnAsFragments: true };
+  return cases.map((item) => (item.options === fragments ? { ...item, options: fragmentOptions } : item));
+};

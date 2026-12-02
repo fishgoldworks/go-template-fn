@@ -35,6 +35,10 @@ test('complete build generates callable function entries and current consumer do
     fs.readFileSync(path.join(root, 'README.md'), 'utf8')
   );
   const api = require(path.join(output, 'index.js'));
+  assert.equal(api.template, api, 'named compiler must match the callable CommonJS root');
+  const rootModule = await import(pathToFileURL(path.join(output, 'index.mjs')).href);
+  assert.equal(rootModule.default, api);
+  assert.equal(rootModule.template, api);
   for (const name of Object.keys(api)) {
     const fn = require(path.join(output, name));
     assert.equal(fn, api[name], name + ' CommonJS identity');
@@ -43,12 +47,25 @@ test('complete build generates callable function entries and current consumer do
     assert.equal(module[name], fn, name + ' named identity');
     assert.equal(fn[name], fn, name + ' compiled CommonJS named import identity');
   }
-  assert.equal(api.render('Hi ${name}', { name: 'Michael' }), 'Hi Michael');
+  assert.equal(api.render('Hi ${name}', { name: 'Guest' }), 'Hi Guest');
+  assert.throws(
+    () => api.render('${unit}', {}, { requiredNames: 'all' }),
+    (error) => error.code === 'ERR_TEMPLATE_MISSING_VALUE' && error.placeholderName === 'unit'
+  );
   assert.deepEqual(api('${a}/${b}/${a}').placeholderNames, ['a', 'b']);
-  assert.deepEqual(api('${a}/${b}').missingNames({ a: 1 }), ['b']);
+  assert.deepEqual(api('${a}/${b}').findMissingNames({ a: 1 }), ['b']);
   const manifest = JSON.parse(fs.readFileSync(path.join(output, 'package.json'), 'utf8'));
   assert.equal(manifest.private, undefined);
   assert.equal(manifest.scripts, undefined);
   assert.equal(manifest.devDependencies, undefined);
   assert.deepEqual(manifest.engines, { node: '>=8.0.0' });
+  assert.equal(Object.hasOwn(api, 'throwMissing'), false);
+  assert.equal(Object.hasOwn(rootModule, 'throwMissing'), false);
+  assert.equal(Object.hasOwn(manifest.exports, './throwMissing'), false);
+  assert.ok(fs.readdirSync(output).every((name) => !name.startsWith('throwMissing.')));
+  for (const file of ['dist/go-template-fn.js.map', 'dist/go-template-fn.min.js.map']) {
+    assert.ok(manifest.files.includes(file));
+    assert.equal(manifest.exports['./' + file], './' + file);
+    assert.ok(fs.existsSync(path.join(output, file)));
+  }
 });

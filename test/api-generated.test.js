@@ -1,4 +1,7 @@
 'use strict';
+
+const preservePlaceholder = (_name, placeholder) => placeholder;
+
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const entries = require('./helpers/entries')();
@@ -23,10 +26,17 @@ function check(text, startTag, endTag) {
     const message = () => label + ': ' + JSON.stringify({ text, startTag, endTag });
     for (const missing of ['empty', 'preserve', 'throw']) {
       const result = results.get(missing);
+      const requiredNames = missing === 'throw' ? 'all' : undefined;
+      const resolveMissing = missing === 'preserve' ? preservePlaceholder : undefined;
       for (const returnAsFragments of [false, true]) {
-        const render = template(text, { ...options, missing, returnAsFragments });
+        const render = template(text, {
+          ...options,
+          requiredNames,
+          resolveMissing,
+          outputMode: returnAsFragments ? 'fragments' : 'string'
+        });
         assert.deepEqual(Array.from(render.placeholderNames), plan.names, message());
-        assert.deepEqual(Array.from(render.missingNames(values)), missingNames, message());
+        assert.deepEqual(Array.from(render.findMissingNames(values)), missingNames, message());
         if (Object.hasOwn(result, 'error')) {
           assert.throws(
             () => render(values),
@@ -41,7 +51,7 @@ function check(text, startTag, endTag) {
       }
     }
     assert.equal(
-      template.render(text, values, { ...options, missing: 'preserve' }),
+      template.render(text, values, { ...options, resolveMissing: preservePlaceholder }),
       results.get('preserve').fragments.join(''),
       message()
     );

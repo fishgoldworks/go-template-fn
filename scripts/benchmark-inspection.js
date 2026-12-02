@@ -27,7 +27,7 @@ function invoke(template, item) {
   // Historical inputs expose standalone helpers. Current inputs attach inspection to the renderer.
   if (typeof template[item.method] !== 'function') {
     const renderer = template(item.text, item.options);
-    return item.method === 'getPlaceholderNames' ? renderer.placeholderNames : renderer.missingNames(item.values);
+    return item.method === 'getPlaceholderNames' ? renderer.placeholderNames : renderer.findMissingNames(item.values);
   }
   return item.method === 'getPlaceholderNames'
     ? template.getPlaceholderNames(item.text, item.options)

@@ -1,5 +1,7 @@
 'use strict';
 
+const preservePlaceholder = (_name, placeholder) => placeholder;
+
 const assert = require('node:assert/strict');
 const { describe, it } = require('node:test');
 const { types } = require('node:util');
@@ -46,7 +48,10 @@ for (const [entry, template] of entries) {
               return 'Y';
             }
           });
-          const render = template('${ x }/${y}/${x}', { missing: 'preserve', returnAsFragments: fragments });
+          const render = template('${ x }/${y}/${x}', {
+            resolveMissing: preservePlaceholder,
+            outputMode: fragments ? 'fragments' : 'string'
+          });
           // Warm the absent-input result, then exercise a usable collection with side effects.
           output(render(), fragments ? ['${ x }', '/', '${y}', '/', '${x}'] : '${ x }/${y}/${x}', fragments);
           output(render(values), fragments ? ['${ x }', '/', 'Y', '/', '${x}'] : '${ x }/Y/${x}', fragments);
@@ -59,7 +64,10 @@ for (const [entry, template] of entries) {
     it('strict mode preserves earlier user failures rather than preflighting later missing names', () => {
       const spoof = Object.freeze({ code: 'ERR_TEMPLATE_MISSING_VALUE', placeholderName: 'user-owned' });
       for (const fragments of [false, true]) {
-        const render = template('${a}/${b}/${c}', { missing: 'throw', returnAsFragments: fragments });
+        const render = template('${a}/${b}/${c}', {
+          requiredNames: 'all',
+          outputMode: fragments ? 'fragments' : 'string'
+        });
         for (const sentinel of [undefined, null, false, 0, '', Symbol('failure'), spoof]) {
           for (const stage of ['descriptor', 'get']) {
             const calls = [];
@@ -103,7 +111,10 @@ for (const [entry, template] of entries) {
             return object[key];
           }
         });
-        const render = template('${a}/${b}/${c}/${a}', { missing: 'throw', returnAsFragments: fragments });
+        const render = template('${a}/${b}/${c}/${a}', {
+          requiredNames: 'all',
+          outputMode: fragments ? 'fragments' : 'string'
+        });
         const first = missingError(() => render(values), 'b');
         assert.deepEqual(calls, ['descriptor:a', 'get:a', 'descriptor:b']);
         // User edits to a caught error must not change a later failure's structured fields.
@@ -130,7 +141,10 @@ for (const [entry, template] of entries) {
 
     it('caught nested missing errors cannot corrupt a strict outer render or its later calls', () => {
       for (const fragments of [false, true]) {
-        const render = template('${x}/${y}/${x}', { missing: 'throw', returnAsFragments: fragments });
+        const render = template('${x}/${y}/${x}', {
+          requiredNames: 'all',
+          outputMode: fragments ? 'fragments' : 'string'
+        });
         const errors = [];
         const inner = [];
         const converted = {
@@ -186,7 +200,7 @@ for (const [entry, template] of entries) {
             Object.defineProperty(object, 'b', { enumerable: false });
             delete object.c;
             object.d = undefined;
-            nested = template('${inner}/${gap}').missingNames({
+            nested = template('${inner}/${gap}').findMissingNames({
               get inner() {
                 return assert.fail('ordinary getter was invoked');
               }
@@ -202,14 +216,14 @@ for (const [entry, template] of entries) {
         }
       });
       const text = '${a}/${b}/${a}/${c}/${d}';
-      const result = template(text).missingNames(values);
+      const result = template(text).findMissingNames(values);
       output(result, ['b', 'c'], true);
       assert.deepEqual(calls, ['a', 'b', 'c', 'd']);
       output(nested, ['gap'], true);
       nested.push('changed');
       Object.freeze(result);
       calls.length = 0;
-      const next = template(text).missingNames(values);
+      const next = template(text).findMissingNames(values);
       output(next, ['a', 'b', 'c'], true);
       assert.notEqual(next, result);
       assert.deepEqual(calls, ['a', 'b', 'c', 'd']);
@@ -228,11 +242,11 @@ for (const [entry, template] of entries) {
           }
         );
         assert.throws(
-          () => template('${a}/${b}/${c}').missingNames(values),
+          () => template('${a}/${b}/${c}').findMissingNames(values),
           (error) => error === sentinel
         );
         assert.deepEqual(calls, ['a', 'b']);
-        output(template('${a}/${b}/${c}').missingNames({ a: null, b: undefined, c: false }), [], true);
+        output(template('${a}/${b}/${c}').findMissingNames({ a: null, b: undefined, c: false }), [], true);
       }
       let reads = 0;
       const values = {
@@ -243,16 +257,16 @@ for (const [entry, template] of entries) {
         },
         b: 'B'
       };
-      output(template('${a}/${b}').missingNames(values), [], true);
+      output(template('${a}/${b}').findMissingNames(values), [], true);
       assert.equal(reads, 0);
-      missingError(() => template.render('${a}/${b}', values, { missing: 'throw' }), 'b');
+      missingError(() => template.render('${a}/${b}', values, { requiredNames: 'all' }), 'b');
       assert.equal(reads, 1);
     });
 
     it('one-shot rendering resnapshots changed policies and output modes before each values lookup', () => {
       const text = '${x}/${y}';
       const calls = [];
-      const settings = { missing: 'preserve', returnAsFragments: false };
+      const settings = { resolveMissing: preservePlaceholder, outputMode: 'string' };
       const options = new Proxy(settings, {
         get(object, key) {
           calls.push('option:' + key);
@@ -270,12 +284,18 @@ for (const [entry, template] of entries) {
           return object[key];
         }
       });
-      const optionReads = ['option:startTag', 'option:endTag', 'option:returnAsFragments', 'option:missing'];
+      const optionReads = [
+        'option:startTag',
+        'option:endTag',
+        'option:outputMode',
+        'option:requiredNames',
+        'option:resolveMissing'
+      ];
       const incompleteReads = ['descriptor:x', 'get:x', 'descriptor:y'];
       assert.equal(template.render(text, values, options), 'X/${y}');
       assert.deepEqual(calls, [...optionReads, ...incompleteReads]);
-      settings.missing = 'throw';
-      settings.returnAsFragments = true;
+      settings.requiredNames = 'all';
+      settings.outputMode = 'fragments';
       calls.length = 0;
       missingError(() => template.render(text, values, options), 'y');
       assert.deepEqual(calls, [...optionReads, ...incompleteReads]);
@@ -284,8 +304,9 @@ for (const [entry, template] of entries) {
       output(template.render(text, values, options), ['X', '/', false], true);
       assert.deepEqual(calls, [...optionReads, ...incompleteReads, 'get:y']);
       delete data.y;
-      settings.missing = 'empty';
-      settings.returnAsFragments = false;
+      settings.requiredNames = undefined;
+      settings.resolveMissing = undefined;
+      settings.outputMode = 'string';
       calls.length = 0;
       assert.equal(template.render(text, values, options), 'X/');
       assert.deepEqual(calls, [...optionReads, ...incompleteReads]);

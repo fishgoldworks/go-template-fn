@@ -26,7 +26,7 @@ module.exports = function contract(label, template) {
           const render = template(input);
           assert.equal(typeof render, 'function');
           assert.equal(render(), '');
-          const fragments = template(input, { returnAsFragments: true })();
+          const fragments = template(input, { outputMode: 'fragments' })();
           assert.deepEqual(array(fragments), input === '' ? [''] : []);
         });
       }
@@ -52,12 +52,7 @@ module.exports = function contract(label, template) {
           });
         }
       }
-      for (const options of [
-        undefined,
-        null,
-        {},
-        { startTag: undefined, endTag: undefined, returnAsFragments: undefined }
-      ]) {
+      for (const options of [undefined, null, {}, { startTag: undefined, endTag: undefined, outputMode: undefined }]) {
         it('uses defaults for ' + JSON.stringify(options), function () {
           assert.equal(template('${a}', options)({ a: 'A' }), 'A');
         });
@@ -83,6 +78,7 @@ module.exports = function contract(label, template) {
       for (const [name, value] of [
         ['null', null],
         ['number', 1],
+        ['boolean', true],
         ['false string', 'false'],
         ['empty string', ''],
         ['array', []],
@@ -91,8 +87,8 @@ module.exports = function contract(label, template) {
         ['symbol', Symbol()],
         ['bigint', 1n]
       ]) {
-        it('rejects non-boolean fragment flag: ' + name, function () {
-          typeError(() => template('plain', { returnAsFragments: value }));
+        it('rejects invalid output mode: ' + name, function () {
+          typeError(() => template('plain', { outputMode: value }));
         });
       }
       it('validates options even for null input', function () {
@@ -131,10 +127,10 @@ module.exports = function contract(label, template) {
                 return ']';
               }
             },
-            returnAsFragments: {
+            outputMode: {
               get() {
                 calls.push('fragments');
-                return true;
+                return 'fragments';
               }
             }
           }
@@ -142,7 +138,7 @@ module.exports = function contract(label, template) {
         assert.deepEqual(array(template('[x]', options)({ x: 'X' })), ['X']);
         assert.deepEqual(calls, ['start', 'end', 'fragments']);
       });
-      for (const field of ['startTag', 'endTag', 'returnAsFragments']) {
+      for (const field of ['startTag', 'endTag', 'outputMode']) {
         it('propagates errors from ' + field + ' getter', function () {
           const error = new Error(field);
           assert.throws(
@@ -160,11 +156,11 @@ module.exports = function contract(label, template) {
         });
       }
       it('does not read options again during rendering', function () {
-        const options = { startTag: '[', endTag: ']', returnAsFragments: false };
+        const options = { startTag: '[', endTag: ']', outputMode: 'string' };
         const render = template('[x]', options);
         options.startTag = '!';
         options.endTag = '!';
-        options.returnAsFragments = true;
+        options.outputMode = 'fragments';
         assert.equal(render({ x: 'X' }), 'X');
       });
       it('accepts cross-realm options', function () {
@@ -213,7 +209,7 @@ module.exports = function contract(label, template) {
           assert.equal(template(text)(values), expected);
         });
         it(name + ' in fragment mode', function () {
-          assert.deepEqual(array(template(text, { returnAsFragments: true })(values)), fragments);
+          assert.deepEqual(array(template(text, { outputMode: 'fragments' })(values)), fragments);
         });
       }
       for (const [startTag, endTag] of [
@@ -231,7 +227,7 @@ module.exports = function contract(label, template) {
         it('literal custom delimiter pair ' + JSON.stringify([startTag, endTag]), function () {
           const text = '_' + startTag + 'x' + endTag + startTag + 'x' + endTag + '_';
           assert.equal(template(text, { startTag, endTag })({ x: 'X' }), '_XX_');
-          assert.deepEqual(array(template(text, { startTag, endTag, returnAsFragments: true })({ x: 7 })), [
+          assert.deepEqual(array(template(text, { startTag, endTag, outputMode: 'fragments' })({ x: 7 })), [
             '_',
             7,
             7,
@@ -293,7 +289,7 @@ module.exports = function contract(label, template) {
       });
       it('does not substitute array holes or non-enumerable length', function () {
         // eslint-disable-next-line no-sparse-arrays -- Exercise a sparse input, not an explicit undefined element.
-        assert.deepEqual(array(template('${0}${1}${length}', { returnAsFragments: true })([, 'B'])), [null, 'B', null]);
+        assert.deepEqual(array(template('${0}${1}${length}', { outputMode: 'fragments' })([, 'B'])), [null, 'B', null]);
       });
       it('supports typed arrays', function () {
         assert.equal(template('${0}/${1}')(new Uint8Array([7, 8])), '7/8');
@@ -330,7 +326,7 @@ module.exports = function contract(label, template) {
       ]) {
         it('treats ' + name + ' values as absent', function () {
           assert.equal(template('a${x}b')(values), 'ab');
-          assert.deepEqual(array(template('a${x}b', { returnAsFragments: true })(values)), ['a', null, 'b']);
+          assert.deepEqual(array(template('a${x}b', { outputMode: 'fragments' })(values)), ['a', null, 'b']);
         });
       }
       it('does not enumerate unrelated supplied keys', function () {
@@ -360,11 +356,11 @@ module.exports = function contract(label, template) {
           }
         );
         assert.equal(template('plain')(values), 'plain');
-        assert.deepEqual(array(template('a${}b', { returnAsFragments: true })(values)), ['a', 'b']);
+        assert.deepEqual(array(template('a${}b', { outputMode: 'fragments' })(values)), ['a', 'b']);
       });
       it('preserves an object-valued __proto__ as data', function () {
         const value = { marker: 1 };
-        const result = template('${__proto__}', { returnAsFragments: true })(own('__proto__', value));
+        const result = template('${__proto__}', { outputMode: 'fragments' })(own('__proto__', value));
         assert.equal(array(result)[0], value);
         assert.equal(Object.getPrototypeOf(value), Object.prototype);
       });
@@ -391,25 +387,25 @@ module.exports = function contract(label, template) {
           assert.equal(template('[${x}]')({ x: value }), '[' + expected + ']');
         });
         it('preserves raw ' + name, function () {
-          assert.ok(Object.is(array(template('${x}', { returnAsFragments: true })({ x: value }))[0], value));
+          assert.ok(Object.is(array(template('${x}', { outputMode: 'fragments' })({ x: value }))[0], value));
         });
       }
       it('distinguishes missing/null/undefined fragments', function () {
         assert.deepEqual(
-          array(template('${missing}${nil}${undef}', { returnAsFragments: true })({ nil: null, undef: undefined })),
+          array(template('${missing}${nil}${undef}', { outputMode: 'fragments' })({ nil: null, undef: undefined })),
           [null, null, undefined]
         );
       });
       it('preserves raw symbols but rejects string coercion', function () {
         const value = Symbol('x');
-        assert.equal(array(template('${x}', { returnAsFragments: true })({ x: value }))[0], value);
+        assert.equal(array(template('${x}', { outputMode: 'fragments' })({ x: value }))[0], value);
         typeError(() => template('${x}')({ x: value }));
       });
       it('preserves raw functions without invoking them', function () {
         const fn = function () {
           throw new Error('must not invoke');
         };
-        assert.equal(array(template('${x}', { returnAsFragments: true })({ x: fn }))[0], fn);
+        assert.equal(array(template('${x}', { outputMode: 'fragments' })({ x: fn }))[0], fn);
         assert.equal(template('${x}')({ x: fn }), String(fn));
       });
       it('does not coerce fragment objects', function () {
@@ -418,7 +414,7 @@ module.exports = function contract(label, template) {
             throw new Error('must not coerce');
           }
         };
-        assert.equal(array(template('${x}', { returnAsFragments: true })({ x: value }))[0], value);
+        assert.equal(array(template('${x}', { outputMode: 'fragments' })({ x: value }))[0], value);
       });
       it('uses string-hint conversion and propagates coercion errors', function () {
         const calls = [];
@@ -460,7 +456,7 @@ module.exports = function contract(label, template) {
       it('preserves cyclic object references in fragment mode', function () {
         const value = {};
         value.self = value;
-        assert.equal(array(template('${x}${x}', { returnAsFragments: true })({ x: value }))[1], value);
+        assert.equal(array(template('${x}${x}', { outputMode: 'fragments' })({ x: value }))[1], value);
       });
       it('does not HTML-escape or execute values', function () {
         const html = '<img src=x onerror="example()">';
@@ -594,7 +590,7 @@ module.exports = function contract(label, template) {
         assert.equal(inner, 'inner/inner');
       });
       it('starts each render with fresh missing slots', function () {
-        const render = template('${a}/${b}', { returnAsFragments: true });
+        const render = template('${a}/${b}', { outputMode: 'fragments' });
         const first = render({ a: 'A', b: 'B' });
         first[0] = 'changed';
         first.push('tail');
@@ -603,7 +599,7 @@ module.exports = function contract(label, template) {
       });
       for (const text of [undefined, '', 'plain', '${}', 'a${}b']) {
         it('returns fresh constant fragments for ' + JSON.stringify(text), function () {
-          const render = template(text, { returnAsFragments: true });
+          const render = template(text, { outputMode: 'fragments' });
           const original = array(render());
           const first = render();
           first.push('bad');
@@ -612,7 +608,7 @@ module.exports = function contract(label, template) {
         });
       }
       it('does not mutate frozen options or input values', function () {
-        const options = Object.freeze({ returnAsFragments: true });
+        const options = Object.freeze({ outputMode: 'fragments' });
         const values = Object.freeze({ x: 'X' });
         assert.deepEqual(array(template('${x}${x}', options)(values)), ['X', 'X']);
         assert.deepEqual(values, { x: 'X' });

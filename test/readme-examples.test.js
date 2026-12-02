@@ -12,14 +12,14 @@ const docsRoot = process.env.TEMPLATE_DOCS_ROOT
   : path.resolve(__dirname, '..');
 const template = require(path.join(docsRoot, 'index.js'));
 const packageFile = path.join(docsRoot, 'package.json');
-const hasRenderSubpath = require(packageFile).exports?.['./render'];
+const packageExports = require(packageFile).exports;
 const requireFromPackage = createRequire(packageFile);
 
 function checkedExample(code) {
   code = code
     .replace(/import ([A-Za-z_$][\w$]*) from "go-template-fn";/g, 'const $1 = __template;')
     .replace(/import \{([^}]+)\} from "go-template-fn";/g, 'const {$1} = __template;')
-    .replace(/import render from "go-template-fn\/render";/g, 'const render = require("go-template-fn/render");');
+    .replace(/import (template|render) from "go-template-fn\/\1";/g, 'const $1 = require("go-template-fn/$1");');
   const source = ts.createSourceFile('readme.js', code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const statements = [];
   function visit(node) {
@@ -78,8 +78,9 @@ function checkedExample(code) {
       },
       require(name) {
         // The source checkout has no subpath export. Installed examples resolve the actual package entry.
-        if (name === 'go-template-fn/render') {
-          return hasRenderSubpath ? requireFromPackage(name) : template.render;
+        if (name === 'go-template-fn/template' || name === 'go-template-fn/render') {
+          const helper = name.split('/')[1];
+          return packageExports ? requireFromPackage(name) : template[helper];
         }
         assert.equal(name, 'go-template-fn');
         return template;

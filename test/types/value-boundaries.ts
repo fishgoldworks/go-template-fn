@@ -50,7 +50,7 @@ optionalFields({});
 optional();
 optional({ name: 'M' });
 template.render<Row | undefined>('${name}');
-template.render<Row | undefined>('${name}', undefined, { returnAsFragments: true });
+template.render<Row | undefined>('${name}', undefined, { outputMode: 'fragments' });
 template.render<Row | null>('${name}', null);
 
 if (false) {

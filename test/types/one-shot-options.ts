@@ -59,6 +59,8 @@ const optionalText: string = template.render<Row | undefined>('Hello ${name}', .
 const omittedText: string = template.render<Row | undefined>('Hello ${name}', ...omittedValues);
 const readonlyDefaults: readonly [Row, undefined] = [row, undefined];
 const readonlyText: string = template.render<Row>('Hello ${name}', ...readonlyDefaults);
+const requiredArgs: template.OneShotArguments<Row> = [row, { requiredNames: ['name'] as const }];
+const requiredText: string = template.render<Row>('Hello ${name}', ...requiredArgs);
 
 if (false) {
   // @ts-expect-error Required values cannot be omitted in one-shot calls.
@@ -70,11 +72,13 @@ if (false) {
   // @ts-expect-error The supplied property must match the explicit input type.
   template.render<Row>('Hello ${name}', { name: 42 }, undefined);
   // @ts-expect-error Fragment selection cannot return a string.
-  const fragmentsAsText: string = template.render<Row>('Hello ${name}', row, { returnAsFragments: true });
+  const fragmentsAsText: string = template.render<Row>('Hello ${name}', row, { outputMode: 'fragments' });
   // @ts-expect-error String selection cannot return a fragment array.
   const textAsFragments: unknown[] = template.render<Row>('Hello ${name}', row, undefined);
   // @ts-expect-error String-mode tuples cannot select fragments.
-  const fragmentArgs: template.OneShotArguments<Row> = [row, { returnAsFragments: true }];
+  const fragmentArgs: template.OneShotArguments<Row> = [row, { outputMode: 'fragments' }];
+  // @ts-expect-error A boolean cannot configure required names.
+  template.render<Row>('Hello ${name}', row, { requiredNames: true });
   void [absent, fragmentsAsText, textAsFragments, fragmentArgs];
 }
-void [nullOptions, omittedOptions, text, optionalText, omittedText, readonlyText];
+void [nullOptions, omittedOptions, text, optionalText, omittedText, readonlyText, requiredText];

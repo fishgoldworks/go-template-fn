@@ -1,7 +1,7 @@
 'use strict';
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const cases = require('../benchmarks/cases');
+const benchmarkCases = require('../benchmarks/cases');
 const { spawnSync } = require('node:child_process');
 const loadBenchmarkLibrary = require('./load-benchmark-library');
 const baseline = path.resolve(process.argv[2] || path.join(__dirname, '../benchmarks/fixtures/pre-optimization.js'));
@@ -24,10 +24,12 @@ function measure(file) {
 let outputEquivalenceChecks = 0;
 const beforeTemplate = loadBenchmarkLibrary(baseline);
 const afterTemplate = loadBenchmarkLibrary(optimized);
-for (const item of cases) {
+const beforeCases = benchmarkCases(beforeTemplate);
+const afterCases = benchmarkCases(afterTemplate);
+for (const [index, item] of beforeCases.entries()) {
   for (const input of item.values) {
     assert.deepEqual(
-      afterTemplate(item.text, item.options)(input),
+      afterTemplate(item.text, afterCases[index].options)(input),
       beforeTemplate(item.text, item.options)(input),
       item.name
     );

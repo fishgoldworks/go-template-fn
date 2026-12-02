@@ -5,7 +5,7 @@ export function renderRows<Values>(text: string, rows: readonly Values[]): strin
   return rows.map(template<Values>(text));
 }
 export function renderFragmentRows<Values>(text: string, rows: readonly Values[]): unknown[][] {
-  return rows.map(template<Values>(text, { returnAsFragments: true }));
+  return rows.map(template<Values>(text, { outputMode: 'fragments' }));
 }
 export function renderDynamicRows<Values>(
   text: string,
@@ -52,8 +52,8 @@ interface Row {
   format: (value: { count: number }) => string;
 }
 const text = template<Row>('${name}');
-const fragments = template<Row>('${name}', { returnAsFragments: true });
-const dynamic = template<Row>('${name}', { returnAsFragments: Math.random() > 0.5 });
+const fragments = template<Row>('${name}', { outputMode: 'fragments' });
+const dynamic = template<Row>('${name}', { outputMode: Math.random() > 0.5 ? 'fragments' : 'string' });
 const output: string = text({
   name: 'Michael',
   format(value) {
@@ -257,7 +257,7 @@ export function optionalGenericRows<Values>(
   options: template.Options
 ) {
   const strings: string[] = rows.map(template<Values | undefined>(text));
-  const fragments: unknown[][] = rows.map(template<Values | undefined>(text, { returnAsFragments: true }));
+  const fragments: unknown[][] = rows.map(template<Values | undefined>(text, { outputMode: 'fragments' }));
   const dynamic: (string | unknown[])[] = rows.map(template<Values | undefined>(text, options));
   return { strings, fragments, dynamic };
 }
@@ -268,11 +268,11 @@ const forwardedFragments: unknown[] = forwardFragmentArguments<Row>(fragments, [
 const forwardedDynamic: string | unknown[] = forwardDynamicArguments<Row>(dynamic, [forwardRow]);
 const forwardedOptionalText: string = forwardStringArguments<Row | undefined>(optional, []);
 const forwardedOptionalFragments: unknown[] = forwardFragmentArguments<Row | undefined>(
-  template<Row | undefined>('name', { returnAsFragments: true }),
+  template<Row | undefined>('name', { outputMode: 'fragments' }),
   []
 );
 const forwardedOptionalDynamic: string | unknown[] = forwardDynamicArguments<Row | undefined>(
-  template<Row | undefined>('name', { returnAsFragments: Math.random() > 0.5 }),
+  template<Row | undefined>('name', { outputMode: Math.random() > 0.5 ? 'fragments' : 'string' }),
   []
 );
 if (false) {
@@ -366,8 +366,10 @@ const dynamicArgs: Parameters<typeof dynamic> = [forwardRow];
 const spreadString: string = text(...stringArgs);
 const spreadFragments: unknown[] = fragments(...fragmentArgs);
 const spreadDynamic: string | unknown[] = dynamic(...dynamicArgs);
-const optionalFragment = template<Row | undefined>('${name}', { returnAsFragments: true });
-const optionalDynamicRenderer = template<Row | undefined>('${name}', { returnAsFragments: Math.random() > 0.5 });
+const optionalFragment = template<Row | undefined>('${name}', { outputMode: 'fragments' });
+const optionalDynamicRenderer = template<Row | undefined>('${name}', {
+  outputMode: Math.random() > 0.5 ? 'fragments' : 'string'
+});
 const optionalStringArgs: Parameters<typeof optional> = [];
 const optionalFragmentArgs: Parameters<typeof optionalFragment> = [];
 const optionalDynamicArgs: Parameters<typeof optionalDynamicRenderer> = [];
@@ -395,7 +397,7 @@ export function bindDynamic<Values>(render: template.Renderer<Values>): template
 }
 export function inferredOptionalRenderers<Values>(value: Values, options: template.Options) {
   const text = template<Values | undefined>('${name}');
-  const fragments = template<Values | undefined>('${name}', { returnAsFragments: true });
+  const fragments = template<Values | undefined>('${name}', { outputMode: 'fragments' });
   const dynamic = template<Values | undefined>('${name}', options);
   const textResult: string = text(undefined);
   const fragmentResult: unknown[] = fragments(undefined);

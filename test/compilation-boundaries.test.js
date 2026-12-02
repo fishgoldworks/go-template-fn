@@ -1,5 +1,7 @@
 'use strict';
 
+const preservePlaceholder = (_name, placeholder) => placeholder;
+
 const assert = require('node:assert/strict');
 const { describe, it } = require('node:test');
 const entries = require('./helpers/entries')();
@@ -9,12 +11,12 @@ function grammar(template, text, options, names, values, fragments, preserved) {
   const discovered = template(text, options).placeholderNames;
   assert.ok(Array.isArray(discovered));
   assert.deepEqual(Array.from(discovered), names);
-  for (const missing of ['empty', 'preserve', 'throw']) {
-    assert.deepEqual(Array.from(template(text, { ...options, missing, returnAsFragments: true })(values)), fragments);
-    assert.equal(template(text, { ...options, missing })(values), fragments.join(''));
+  for (const policy of [{}, { resolveMissing: preservePlaceholder }, { requiredNames: 'all' }]) {
+    assert.deepEqual(Array.from(template(text, { ...options, ...policy, outputMode: 'fragments' })(values)), fragments);
+    assert.equal(template(text, { ...options, ...policy })(values), fragments.join(''));
   }
   assert.deepEqual(
-    Array.from(template(text, { ...options, missing: 'preserve', returnAsFragments: true })()),
+    Array.from(template(text, { ...options, resolveMissing: preservePlaceholder, outputMode: 'fragments' })()),
     preserved
   );
 }
@@ -25,7 +27,7 @@ for (const [label, template] of entries) {
       ['compiler', (text, options) => template(text, options)({ x: 'X' }), 'X'],
       ['one-shot', (text, options) => template.render(text, { x: 'X' }, options), 'X'],
       ['names', (text, options) => template(text, options).placeholderNames, ['x']],
-      ['missing names', (text, options) => template(text, options).missingNames({}), ['x']]
+      ['missing names', (text, options) => template(text, options).findMissingNames({}), ['x']]
     ];
 
     for (const [name, call, expected] of calls) {
@@ -84,18 +86,22 @@ for (const [label, template] of entries) {
           assert.equal(template('<x>', { startTag: '<', endTag: '>' })({ x: 'nested' }), 'nested');
           return ']]';
         },
-        get returnAsFragments() {
+        get outputMode() {
           calls.push('fragments');
-          return true;
+          return 'fragments';
         },
-        get missing() {
-          calls.push('missing');
-          return 'preserve';
+        get requiredNames() {
+          calls.push('requiredNames');
+          return ['x'];
+        },
+        get resolveMissing() {
+          calls.push('resolveMissing');
+          return preservePlaceholder;
         }
       };
       const render = template('[[ x ]]/[[y]]', options);
       assert.deepEqual(Array.from(render({ x: 'X' })), ['X', '/', '[[y]]']);
-      assert.deepEqual(calls, ['start', 'end', 'fragments', 'missing']);
+      assert.deepEqual(calls, ['start', 'end', 'fragments', 'requiredNames', 'resolveMissing']);
       assert.equal(template('${x}')({ x: 'default after nested calls' }), 'default after nested calls');
     });
 
@@ -119,7 +125,7 @@ for (const [label, template] of entries) {
     it('a compiled renderer no longer touches a revoked options proxy', () => {
       const reads = [];
       const options = Proxy.revocable(
-        { startTag: '[', endTag: ']', missing: 'preserve', returnAsFragments: true },
+        { startTag: '[', endTag: ']', resolveMissing: preservePlaceholder, outputMode: 'fragments' },
         {
           get(target, key, receiver) {
             reads.push(key);
@@ -131,7 +137,7 @@ for (const [label, template] of entries) {
       options.revoke();
       assert.deepEqual(Array.from(render({ x: 0 })), [0, '/', '[y]']);
       assert.deepEqual(Array.from(render({ x: false })), [false, '/', '[y]']);
-      assert.deepEqual(reads, ['startTag', 'endTag', 'returnAsFragments', 'missing']);
+      assert.deepEqual(reads, ['startTag', 'endTag', 'outputMode', 'requiredNames', 'resolveMissing']);
     });
 
     it('inherited option getters receive the original options object', () => {
@@ -154,8 +160,8 @@ for (const [label, template] of entries) {
     });
 
     it('option reads preserve non-Error throws and stop at the throwing getter', () => {
-      const fields = ['startTag', 'endTag', 'returnAsFragments', 'missing'];
-      const defaults = { startTag: '${', endTag: '}', returnAsFragments: false, missing: 'empty' };
+      const fields = ['startTag', 'endTag', 'outputMode', 'requiredNames', 'resolveMissing'];
+      const defaults = { startTag: '${', endTag: '}', outputMode: 'string' };
       for (const sentinel of [undefined, null, false, 0, '', Symbol('option failure')]) {
         for (let i = 0; i < fields.length; i++) {
           const reads = [];

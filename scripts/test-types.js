@@ -131,6 +131,16 @@ try {
     noEmitOnError: true,
     outDir: emitted
   };
+  if (!runtimeOnly) {
+    const looseNullChecks = {
+      compilerOptions: { ...subpathOptions, strictNullChecks: false, exactOptionalPropertyTypes: false, noEmit: true },
+      files: ['resolver-loose-null.cts']
+    };
+    compile('CommonJS resolvers with strictNullChecks disabled', looseNullChecks);
+    compile('CommonJS resolvers with strictNullChecks and strictFunctionTypes disabled', looseNullChecks, {
+      strictFunctionTypes: false
+    });
+  }
   for (const esModuleInterop of [false, true]) {
     compile('CommonJS subpaths; esModuleInterop=' + esModuleInterop, {
       compilerOptions: { ...subpathOptions, esModuleInterop },
