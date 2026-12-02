@@ -2,6 +2,8 @@
 (function () {
   'use strict';
 
+  var template = window.goTemplateFn;
+
   function preservePlaceholder(_name, placeholder) {
     return placeholder;
   }

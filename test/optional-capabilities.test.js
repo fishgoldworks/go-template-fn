@@ -51,10 +51,10 @@ function fresh(entry, mode, scenario, transform = (code) => code) {
     mode === 'commonjs'
       ? context.module.exports
       : mode === 'exports-only'
-        ? context.exports.template
+        ? context.exports.goTemplateFn
         : mode === 'amd'
           ? context.result
-          : context.template;
+          : context.goTemplateFn;
   vm.runInContext('templateCapabilities.verify(result, fixture);', context, { timeout: 1000 });
 }
 for (const scenario of capabilities.scenarios) {

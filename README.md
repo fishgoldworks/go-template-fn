@@ -118,16 +118,26 @@ Load the versioned browser bundle from jsDelivr:
 <p id="greeting"></p>
 <script src="https://cdn.jsdelivr.net/npm/go-template-fn@2.0.0/dist/go-template-fn.min.js"></script>
 <script>
-  const greet = template('Hello, ${name}!');
-  const output = document.querySelector('#greeting');
-  output.textContent = greet({ name: 'Guest' });
-  output.textContent; // => "Hello, Guest!"
+  {
+    const template = goTemplateFn;
+    const { render } = template;
+    const text = 'Hello, ${name}!';
+    const values = { name: 'Guest' };
+
+    const greet = template(text);
+    const output = document.querySelector('#greeting');
+    output.textContent = greet(values);
+    output.textContent; // => "Hello, Guest!"
+    render(text, values); // => "Hello, Guest!"
+  }
 </script>
 ```
 
-The UMD bundle exposes [`template`](docs/API.md#templatetext-options) as a browser global. Both distribution files also
-support CommonJS and AMD hosts. The browser bundles retain webpack's existing ES2015
-wrapper syntax. Source and bundles require no network access at runtime.
+The UMD bundle exposes `goTemplateFn`, the callable [`template()`](docs/API.md#templatetext-options) compiler with its
+[`render()`](docs/API.md#templaterendertext-values-options) helper. The example gives both functions local names inside the block.
+Both distribution files also support CommonJS and AMD hosts. An exports-only UMD host receives the
+compiler as `exports.goTemplateFn`. The browser bundles retain webpack's existing ES2015 wrapper
+syntax. Source and bundles require no network access at runtime.
 
 ## Common tasks
 
@@ -279,6 +289,8 @@ See the [development guide](https://github.com/fishgoldworks/go-template-fn/blob
 
 These changes apply when upgrading from 1.1.0.
 
+- For [script-tag usage](#browser), call `goTemplateFn(...)` or add a local `const template = goTemplateFn` before calling `template(...)`.
+- Replace `exports.template` with `exports.goTemplateFn` in [exports-only UMD hosts](#browser).
 - Replace `returnAsFragments: true` with [`outputMode: "fragments"`](docs/API.md#compiler-parameters). For `false`, use `outputMode: "string"` or omit the option.
 - Convert text inputs to strings where needed. Use an options object and nonempty string delimiters. See [compiler validation](docs/API.md#templatetext-options).
 - Remove any unrelated data stored under [`resolveMissing`](docs/API.md#resolve-missing-values) or [`requiredNames`](docs/API.md#require-placeholder-values). The compiler now recognises both options.

@@ -62,7 +62,12 @@ def check_example(browser, markup, metadata):
         def route_request(route):
             url = route.request.url
             if url == "http://127.0.0.1/template-example":
-                route.fulfill(body="<!doctype html><meta charset='utf-8'><body>" + markup + "</body>", content_type="text/html")
+                route.fulfill(
+                    body="<!doctype html><meta charset='utf-8'><body>"
+                    "<script>const template = 'page template'; const render = 'page render';</script>"
+                    + markup + "</body>",
+                    content_type="text/html",
+                )
                 return
             if url not in allowed:
                 errors.append("Unexpected browser example request: " + url)
@@ -80,6 +85,8 @@ def check_example(browser, markup, metadata):
             raise AssertionError("The documented bundle was not loaded exactly once: " + repr(requested))
         if page.locator("#greeting").text_content() != "Hello, Guest!":
             raise AssertionError("Browser example produced the wrong greeting")
+        if page.evaluate("[template, render]") != ["page template", "page render"]:
+            raise AssertionError("Browser example changed the page bindings")
     finally:
         page.close()
 
@@ -113,14 +120,16 @@ def check_engine(engine, browser, markup, metadata):
                 elif mode == "amd":
                     page.evaluate("window.define = function (deps, factory) { window.amdResult = factory(); }; define.amd = true")
                 elif mode == "exports-only":
-                    page.evaluate("window.exports = {}")
+                    page.evaluate("window.exports = {template: 'host template'}")
                 page.add_script_tag(path=str(package_root / entry))
                 if mode in ["source", "commonjs"]:
-                    page.evaluate("window.template = window.module.exports")
+                    page.evaluate("window.goTemplateFn = window.module.exports")
                 elif mode == "amd":
-                    page.evaluate("window.template = window.amdResult")
+                    page.evaluate("window.goTemplateFn = window.amdResult")
                 elif mode == "exports-only":
-                    page.evaluate("window.template = window.exports.template")
+                    if page.evaluate("window.exports.template") != "host template":
+                        raise AssertionError("Bundle replaced the host's template export")
+                    page.evaluate("window.goTemplateFn = window.exports.goTemplateFn")
                 page.add_script_tag(path=str(root / "test/browser/contract.js"))
                 result = json.loads(page.locator("#template-test-results").text_content())
                 if result["failures"]:
@@ -149,7 +158,7 @@ def check_engine(engine, browser, markup, metadata):
                         (function () {
 """ + code + """
 }).call(window);
-                        templateCapabilities.verify(window.module ? window.module.exports : window.template, fixture);
+                        templateCapabilities.verify(window.module ? window.module.exports : window.goTemplateFn, fixture);
                     } finally { fixture.restore(); }
                 }""", scenario)
                 reports.append({"entry": entry, "capabilities": scenario})

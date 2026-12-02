@@ -64,6 +64,7 @@ function checkedExample(code) {
     code,
     {
       template,
+      goTemplateFn: template,
       __template: template,
       __assert: {
         throws(fn, expected) {

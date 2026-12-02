@@ -261,4 +261,4 @@ type CallableMissingResolver = BivariantFunctionParameters extends true
   : ReceiverlessResolverCall & ExplicitResolverCall;
 
 export = template;
-export as namespace template;
+export as namespace goTemplateFn;

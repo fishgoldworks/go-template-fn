@@ -27,7 +27,7 @@ async function bundle(root, output) {
     output: {
       path: output,
       filename: NAME + '.js',
-      library: { name: 'template', type: 'umd' },
+      library: { name: 'goTemplateFn', type: 'umd' },
       globalObject: 'this',
       devtoolNamespace: metadata.name
     }
@@ -123,8 +123,8 @@ function validate(root, output, fs) {
           : mode === 'amd'
             ? amd
             : mode === 'exports-only'
-              ? sandbox.exports.template
-              : sandbox.template;
+              ? sandbox.exports.goTemplateFn
+              : sandbox.goTemplateFn;
       validateApi(api, expected, filename, mode);
     }
   }

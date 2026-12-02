@@ -643,7 +643,7 @@ const result: string | unknown[] = template('${name}', options)({ name: 'Guest' 
 ```
 
 CommonJS imports, default and named ES module imports, focused imports and the
-browser-global [`template`](#templatetext-options) declaration are checked by the type fixtures. TypeScript 4.3.5
+browser-global [`goTemplateFn`](../README.md#browser) declaration are checked by the type fixtures. TypeScript 4.3.5
 is the minimum consumer compiler. Modern Node16/NodeNext and Bundler resolution use the
 package export map. Native ES module imports use an ESM declaration and work without
 synthetic defaults in Bundler mode. Older compilers use legacy Node resolution, with `esModuleInterop`

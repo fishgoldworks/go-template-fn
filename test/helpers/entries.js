@@ -10,7 +10,7 @@ function browser(file) {
     filename: file,
     timeout: 1000
   });
-  return context.template;
+  return context.goTemplateFn;
 }
 module.exports = function entries() {
   return [

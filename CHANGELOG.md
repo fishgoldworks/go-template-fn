@@ -6,6 +6,10 @@ Changes below are relative to the published 1.1.0 release.
 
 ### Breaking changes
 
+- The [browser global](README.md#browser) is now `goTemplateFn`. Call `goTemplateFn(...)` from a
+  script tag, or declare `const template = goTemplateFn` inside a block or function to keep using
+  `template(...)` locally. In an exports-only UMD host, replace `exports.template` with
+  `exports.goTemplateFn`.
 - Compilation rejects non-string text other than `null` and `undefined`, array or non-object
   options, and empty/non-string delimiters with `TypeError`.
   Convert intended text explicitly, pass an options object and use nonempty string delimiters.

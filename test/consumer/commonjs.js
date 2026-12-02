@@ -16,7 +16,8 @@ Object.keys(entries[0]).forEach(function (name) {
   entries.push(require(path.join(installed, 'dist', file)));
   var scope = {};
   vm.runInNewContext(fs.readFileSync(path.join(installed, 'dist', file), 'utf8'), scope);
-  entries.push(scope.template);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(scope, 'template'), false);
+  entries.push(scope.goTemplateFn);
 });
 entries.forEach(function (template) {
   assert.strictEqual(template()(), '');

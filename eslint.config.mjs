@@ -54,6 +54,5 @@ export default [
     rules: { '@typescript-eslint/no-unused-vars': 'off', '@typescript-eslint/no-empty-object-type': 'off' }
   },
   // Boxed-value contracts, explicit receiver checks and ambient/browser fixtures are intentional.
-  { files: ['test/browser/contract.js'], languageOptions: { globals: { template: 'readonly' } } },
   { files: ['test/types/global.ts'], rules: { '@typescript-eslint/triple-slash-reference': 'off' } }
 ];

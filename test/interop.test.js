@@ -23,6 +23,18 @@ it('supports native ESM default import of the package entry', async function () 
 });
 for (const file of ['go-template-fn.js', 'go-template-fn.min.js']) {
   const source = fs.readFileSync(path.join(__dirname, '../package/dist', file), 'utf8');
+  it(file + ' exposes goTemplateFn and preserves the page template global', function () {
+    const pageTemplate = {};
+    const scope = { template: pageTemplate };
+    vm.runInNewContext(source, scope, { timeout: 1000 });
+    assert.equal(scope.template, pageTemplate);
+
+    const template = scope.goTemplateFn;
+    const { render } = template;
+    assert.equal(template.template, template);
+    assert.equal(template('${x}')({ x: 'X' }), 'X');
+    assert.equal(render('${x}', { x: 'X' }), 'X');
+  });
   it(file + ' supports AMD', function () {
     let result;
     function define(dependencies, factory) {
@@ -36,10 +48,14 @@ for (const file of ['go-template-fn.js', 'go-template-fn.min.js']) {
     assert.deepEqual(Array.from(result('${x}', { outputMode: 'fragments' })({ x: 7 })), [7]);
   });
   it(file + ' supports exports-only UMD hosts', function () {
-    const exports = {};
+    const hostTemplate = {};
+    const exports = { template: hostTemplate };
     vm.runInNewContext(source, { exports }, { timeout: 1000 });
-    assert.equal(exports.template('${x}')({ x: 'X' }), 'X');
-    assertApi(exports.template);
+    assert.equal(exports.template, hostTemplate);
+    const template = exports.goTemplateFn;
+    assert.equal(template.template, template);
+    assert.equal(template('${x}')({ x: 'X' }), 'X');
+    assertApi(template);
   });
 }
 
