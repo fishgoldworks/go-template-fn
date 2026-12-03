@@ -1,4 +1,4 @@
-# Go Template API
+# Go Template Fn API
 
 [← Back to README](../README.md)
 

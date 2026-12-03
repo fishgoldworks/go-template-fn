@@ -395,7 +395,9 @@ test('literal navigation examples cannot replace the real README Contents sectio
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
   const reference = fs.readFileSync(path.join(root, 'docs/API.md'), 'utf8');
   const example = '\n```md\n## Contents\n[Fake](missing.md)\n## Installation\n```\n';
-  require('./documentation-contract')(readme.replace('# Go Template\n', '# Go Template\n' + example), reference, root);
+  const withExample = readme.replace('\n## Contents\n', example + '\n## Contents\n');
+  assert.notEqual(withExample, readme);
+  require('./documentation-contract')(withExample, reference, root);
 });
 
 function exampleFixture(t, document, example) {

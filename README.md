@@ -1,4 +1,4 @@
-# Go Template
+# Go Template Fn
 
 **Render text templates with named placeholders, returning a string or an array of text and raw values.**
 
