@@ -235,9 +235,11 @@ declare namespace template {
   };
 }
 
-type CallableOrConstructable = ((...args: never[]) => unknown) | (abstract new (...args: never[]) => unknown);
+type CallableOrConstructable =
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- Include the standard Function interface without a call signature.
+  Function | ((...args: never[]) => unknown) | (abstract new (...args: never[]) => unknown);
 
-// Leave any to the runtime check and reject unions with a known call or construct signature.
+// Leave any to the runtime check and reject unions with a known function or constructor type.
 type NonFunctionSample<Sample extends object> = unknown extends Sample
   ? unknown
   : Extract<Sample, CallableOrConstructable> extends never

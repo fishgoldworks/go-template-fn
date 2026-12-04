@@ -151,6 +151,10 @@ inspector(null);
 inspector('sample');
 // @ts-expect-error A callable cannot be an inspection sample.
 inspector(() => ({}));
+// eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- Exercise the standard broad Function type.
+const broadCallable: Function = () => ({});
+// @ts-expect-error Widening a function to Function does not make it an inspection sample.
+inspector(broadCallable);
 // @ts-expect-error A class constructor cannot be an inspection sample.
 inspector(class Row {});
 
@@ -163,10 +167,14 @@ inspector(AbstractRow);
 function inspectUnions(
   values: Values | readonly string[],
   maybeCallable: Partial<Values> | (() => void),
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- Exercise a union with the standard broad Function type.
+  maybeBroadCallable: Partial<Values> | Function,
   unknownSample: unknown
 ): string[] {
   // @ts-expect-error Narrow an input with a callable alternative before inspecting it.
   inspector(maybeCallable);
+  // @ts-expect-error Narrow an input with a Function alternative before inspecting it.
+  inspector(maybeBroadCallable);
   // @ts-expect-error An unknown input must be narrowed to an object.
   inspector(unknownSample);
   if (typeof unknownSample === 'object' && unknownSample !== null) inspector(unknownSample);

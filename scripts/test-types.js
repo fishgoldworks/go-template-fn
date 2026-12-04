@@ -53,6 +53,8 @@ function compile(label, config, overrides = {}) {
   }
   if (!atLeast(4, 4)) delete options.exactOptionalPropertyTypes;
   if (!atLeast(5, 0)) delete options.verbatimModuleSyntax;
+  // Verbatim module syntax already implies isolated modules. TypeScript 5.0 rejects both flags together.
+  if (options.verbatimModuleSyntax) delete options.isolatedModules;
   if (!atLeast(4, 1)) delete options.noUncheckedIndexedAccess;
   if (!atLeast(3, 8)) {
     options.target = 'ES2017';
@@ -158,6 +160,13 @@ try {
   run([path.join(emitted, atLeast(4, 7) ? 'subpath-esm.mjs' : 'subpath-esm.esm.js')], {
     executable: atLeast(4, 7) ? esmRuntime : runtime
   });
+  if (!runtimeOnly && atLeast(4, 7)) {
+    compile(
+      'Node16 CommonJS and ES module root and subpaths',
+      { ...esmConfig, files: ['subpath-commonjs.cts', 'subpath-esm.mts'] },
+      { module: 'Node16', moduleResolution: 'Node16', noEmit: true }
+    );
+  }
   if (!runtimeOnly && atLeast(5, 0)) {
     compile('Bundler root and subpaths; ES5 without DOM or synthetic defaults', esmConfig, {
       module: 'ESNext',
