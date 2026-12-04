@@ -35,7 +35,7 @@ describe('generated parser comparisons across every entry', function () {
   let seed = 0x51f15e;
   function random(size) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed % size;
+    return Math.floor((seed / 0x100000000) * size);
   }
   for (const [startTag, endTag] of [
     ['${', '}'],
@@ -67,12 +67,17 @@ describe('generated parser comparisons across every entry', function () {
         startTag + 'missing' + endTag,
         '${x}'
       ];
+      const testedLengths = new Set();
+
       for (let n = 0; n < 1000; n++) {
         let text = '';
         const length = random(20);
         for (let i = 0; i < length; i++) text += tokens[random(tokens.length)];
         check(text, startTag, endTag);
+        testedLengths.add(length);
       }
+
+      assert.equal(testedLengths.size, 20, 'Every token count from 0 through 19 must reach the oracle');
     });
   }
 });

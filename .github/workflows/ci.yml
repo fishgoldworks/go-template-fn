@@ -93,7 +93,8 @@ jobs:
       - name: Install isolated compiler and the verified candidate
         shell: bash
         run: |
+          archive=$(node scripts/check-ci-candidate.js "$PWD/artifacts")
           npm install --prefix "$RUNNER_TEMP/type-compiler" --ignore-scripts --no-audit --no-fund --package-lock=false typescript@${{ matrix.typescript }}
-          npm install --prefix "$RUNNER_TEMP/type-consumer" --offline --ignore-scripts --no-audit --no-fund --package-lock=false "$PWD"/artifacts/*.tgz
+          npm install --prefix "$RUNNER_TEMP/type-consumer" --offline --ignore-scripts --no-audit --no-fund --package-lock=false "$archive"
       - name: Check shared inference and rejection fixtures
         run: npm run test:types -- --compiler "${{ runner.temp }}/type-compiler/node_modules/typescript/lib/tsc.js" --package "${{ runner.temp }}/type-consumer/node_modules/go-template-fn"

@@ -72,7 +72,7 @@ describe('generated policy, inspection and one-shot comparisons across every ent
   let seed = 0xace23;
   const random = (n) => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed % n;
+    return Math.floor((seed / 0x100000000) * n);
   };
   for (const [startTag, endTag] of [
     ['${', '}'],
@@ -104,12 +104,17 @@ describe('generated policy, inspection and one-shot comparisons across every ent
         ' '
       ];
       const tokens = ['plain', ' ', '🌏', startTag, endTag, ...names.map((name) => startTag + name + endTag)];
+      const testedLengths = new Set();
+
       for (let i = 0; i < 200; i++) {
         let text = '';
         const length = random(20);
         for (let j = 0; j < length; j++) text += tokens[random(tokens.length)];
         check(text, startTag, endTag);
+        testedLengths.add(length);
       }
+
+      assert.equal(testedLengths.size, 20, 'Every token count from 0 through 19 must reach the oracle');
     });
   }
 });

@@ -9,7 +9,7 @@ const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
 const zlib = require('node:zlib');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const metadata = require('../package.json');
 const filename = metadata.name + '-' + metadata.version + '.tgz';
@@ -19,6 +19,39 @@ const npmCli = [
   path.resolve(path.dirname(process.execPath), '../lib/node_modules/npm/bin/npm-cli.js')
 ].find((file) => file && /npm-cli\.js$/.test(file) && fs.existsSync(file));
 assert.ok(npmCli, 'real npm CLI required');
+
+test('CI intake verifies the exact archive and rejects absent, bad or ambiguous checksum records', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'template-ci-candidate-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const name = 'candidate with spaces.tgz';
+  const archive = path.join(directory, name);
+  const contents = 'candidate file bytes';
+  fs.writeFileSync(archive, contents);
+  const digest = require('node:crypto').createHash('sha256').update(contents).digest('hex');
+  const run = () =>
+    spawnSync(process.execPath, [path.join(root, 'scripts/check-ci-candidate.js'), directory], { encoding: 'utf8' });
+
+  const missing = run();
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /matching candidate SHA-256 record/);
+
+  for (const record of [digest, '0'.repeat(64) + '  ' + name + '\n', digest + '  other.tgz\n']) {
+    fs.writeFileSync(archive + '.sha256', record);
+    const invalid = run();
+
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, /Malformed or mismatched candidate SHA-256 record/);
+  }
+
+  fs.writeFileSync(archive + '.sha256', digest + '  ' + name + '\n');
+  const valid = run();
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(valid.stdout.trim(), archive);
+  fs.writeFileSync(path.join(directory, 'second.tgz'), contents);
+  const ambiguous = run();
+  assert.notEqual(ambiguous.status, 0);
+  assert.match(ambiguous.stderr, /exactly one release-candidate archive/);
+});
 
 function fixture(t, scripts) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'template-npm-config-'));

@@ -2,9 +2,9 @@
 node_modules/
 
 # Generated distributions and documentation
-/package/
 /artifacts/
 /docs/api/
+/package/
 
 # Build staging and temporary files
 .tmp/
