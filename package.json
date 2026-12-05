@@ -2,7 +2,7 @@
   "name": "go-template-fn",
   "version": "2.0.1",
   "private": true,
-  "description": "Render text templates with named placeholders, returning a string or an array of text and raw values.",
+  "description": "Text template renderer with named placeholders.",
   "license": "MIT",
   "author": {
     "name": "fishgoldworks",
