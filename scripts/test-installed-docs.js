@@ -8,6 +8,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const root = process.env.TEMPLATE_LIBRARY_ROOT || path.resolve(__dirname, '..');
 const npm = require(path.join(root, 'test/helpers/npm'));
+const { name, version } = require(path.join(root, 'package.json'));
 for (const fails of [false, true]) {
   test('installed documentation is executed under parent runner context; fails=' + fails, (t) => {
     const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'template-installed-docs-'));
@@ -79,7 +80,7 @@ for (const fails of [false, true]) {
       assert.match(output, /^# fail 1$/m);
       assert.doesNotMatch(output, /Verified installed/);
     } else {
-      assert.match(output, /Verified installed go-template-fn@2\.0\.0/);
+      assert.ok(output.split(/\r?\n/).includes(`Verified installed ${name}@${version}`), output);
     }
   });
 }

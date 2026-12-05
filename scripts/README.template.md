@@ -39,25 +39,21 @@ yarn add go-template-fn
 <!-- prettier-ignore -->
 | Environment | Requirement |
 | --- | --- |
-| CommonJS | Node.js {{NODE_ENGINE}} through the package root and function subpaths. |
-| ES modules | Native default and named imports work on Node.js 14.13.0 or later, or Node.js 12.20.0+ within 12.x. |
-| Browser | Bundles use a webpack ES2015 wrapper and require a compatible host. |
+| CommonJS | Node.js {{NODE_MIN_VERSION}} or later, including the package root and function subpaths. |
+| ES modules | Native default and named imports work on Node.js 14.13.0 or later, or Node.js 12.x from 12.20.0. |
+| Browser | Bundles use a webpack wrapper that requires ES2015 syntax support. |
 
-Source uses ES5 syntax and built-ins, including `Object.create`, `Array.isArray`,
-`String.prototype.trim` and `JSON.stringify`. No polyfills or runtime network access are required.
-The library does not require `Symbol`, `BigInt`, `Proxy`, `Reflect`, collections, promises or `Intl`.
-When the host supplies symbols, bigints or proxies, their native conversion and error behaviour
-still applies; raw fragments preserve supplied values without conversion. See
-[optional native capabilities](docs/API.md#optional-native-capabilities).
+- **Native APIs.** Source uses ES5 syntax and built-ins, including `Object.create`, `Array.isArray`, `String.prototype.trim` and `JSON.stringify`. It runs without polyfills or network access.
+- **Optional features.** The API works without `Symbol`, `BigInt`, `Proxy`, `Reflect`, collections, promises or `Intl`. When a host supplies symbols, bigints or proxies, their native conversion and error behaviour still applies. Raw fragments preserve supplied values without conversion. See [optional native capabilities](docs/API.md#optional-native-capabilities).
+- **Browser checks.** Release checks exercise Chromium, Firefox and WebKit. Fresh-load tests verify capability requirements within the supported runtime range.
 
-Fresh-load absence tests protect these API requirements; they do not establish historical-browser
-compatibility. Browser bundles still require ES2015 syntax support, and the release checks exercise Chromium, Firefox and WebKit.
+See [Development](#development) for contributor requirements.
 
 ## Usage
 
 ### ES modules
 
-Import the `template` compiler and store its returned renderer in a variable such as `greet`.
+Import the [`template`](docs/API.md#templatetext-options) compiler and store its returned renderer in a variable such as `greet`.
 
 <!-- prettier-ignore -->
 ```javascript
@@ -83,7 +79,7 @@ greet({ name: "Guest" });                      // => "Hello, Guest!"
 
 ### Function subpaths
 
-Import a single function from its subpath.
+Import the [`template()`](docs/API.md#templatetext-options) compiler from its subpath.
 
 <!-- prettier-ignore -->
 ```javascript
@@ -99,10 +95,10 @@ directly. Each subpath shares function identity with the root export.
 
 ### Browser
 
-Load the versioned browser bundle from jsDelivr:
-
 - [Minified bundle](https://cdn.jsdelivr.net/npm/{{NAME}}@{{VERSION}}/dist/go-template-fn.min.js)
 - [Readable bundle](https://cdn.jsdelivr.net/npm/{{NAME}}@{{VERSION}}/dist/go-template-fn.js)
+
+Both bundles expose the callable compiler [`goTemplateFn`](docs/API.md#templatetext-options) when loaded with a script tag.
 
 ```html
 <p id="greeting"></p>
@@ -110,24 +106,17 @@ Load the versioned browser bundle from jsDelivr:
 <script>
   {
     const template = goTemplateFn;
-    const { render } = template;
-    const text = 'Hello, ${name}!';
-    const values = { name: 'Guest' };
 
-    const greet = template(text);
-    const output = document.querySelector('#greeting');
-    output.textContent = greet(values);
-    output.textContent; // => "Hello, Guest!"
-    render(text, values); // => "Hello, Guest!"
+    const greet = template('Hello, ${name}!');
+    const greeting = greet({ name: 'Guest' }); // => "Hello, Guest!"
+    document.querySelector('#greeting').textContent = greeting;
   }
 </script>
 ```
 
-The UMD bundle exposes `goTemplateFn`, the callable [`template()`](docs/API.md#templatetext-options) compiler with its
-[`render()`](docs/API.md#templaterendertext-values-options) helper. The example gives both functions local names inside the block.
-Both distribution files also support CommonJS and AMD hosts. An exports-only UMD host receives the
-compiler as `exports.goTemplateFn`. The browser bundles retain webpack's existing ES2015 wrapper
-syntax. Source and bundles require no network access at runtime.
+Both bundles support CommonJS and AMD loaders and include source maps and licence notices.
+
+The compiler also provides the [`render()`](docs/API.md#templaterendertext-values-options) helper. An exports-only UMD host receives the compiler as `exports.goTemplateFn`.
 
 ## Common tasks
 
@@ -135,12 +124,13 @@ syntax. Source and bundles require no network access at runtime.
 | Task | API |
 | --- | --- |
 | [Render a template once](#render-a-template-once) | [`render()`](docs/API.md#templaterendertext-values-options) |
+| [Compile once and render several records](#compile-once-and-render-several-records) | [`template()`](docs/API.md#templatetext-options), [`renderer(values?)`](docs/API.md#renderervalues) |
 | [Require a value for every placeholder](#require-a-value-for-every-placeholder) | [`render()`](docs/API.md#templaterendertext-values-options), [`requiredNames`](docs/API.md#require-placeholder-values) |
 | [Keep missing placeholders visible in a preview](#keep-missing-placeholders-visible-in-a-preview) | [`render()`](docs/API.md#templaterendertext-values-options), [`resolveMissing`](docs/API.md#resolve-missing-values) |
 
 ### Render a template once
 
-Pass the template and its values to `render`. Pass compilation options as the third argument when needed.
+Pass the template and its values to [`render`](docs/API.md#templaterendertext-values-options). Pass compilation options as the third argument when needed.
 
 <!-- prettier-ignore -->
 ```javascript
@@ -149,7 +139,21 @@ import { render } from "go-template-fn";
 render("Hello ${name}", { name: "Visitor" });  // => "Hello Visitor"
 ```
 
-The compiler's read-only `.render` property gives you the same function as the named `render` export.
+The compiler's read-only [`.render`](docs/API.md#templaterendertext-values-options) property gives you the same function as the named [`render`](docs/API.md#templaterendertext-values-options) export.
+
+### Compile once and render several records
+
+Call [`template()`](docs/API.md#templatetext-options) once for a shared format. Pass each record to the returned [renderer](docs/API.md#renderervalues).
+
+<!-- prettier-ignore -->
+```javascript
+import { template } from "go-template-fn";
+
+const renderStatus = template("Status: ${state}");
+const jobs = [{ state: "Ready" }, { state: "Paused" }, { state: "Running" }];
+
+jobs.map(job => renderStatus(job));  // => ["Status: Ready", "Status: Paused", "Status: Running"]
+```
 
 ### Require a value for every placeholder
 
@@ -197,7 +201,7 @@ lookup, recursive substitution or global template cache.
 Absent optional values become empty text in string mode or `null` in fragment mode by
 default. Set `resolveMissing` to a string for a fixed replacement or to a function
 that receives the placeholder name and exact marker. Return the marker to preserve it
-in a preview. An absent required placeholder throws `MissingValueError` when reached.
+in a preview. An absent required placeholder throws [`MissingValueError`](docs/API.md#missing-value-error) when reached.
 Own enumerable properties containing `null` or `undefined` count as supplied values.
 Re-render the original template with current values for every preview. See the
 [required names](docs/API.md#require-placeholder-values) and
@@ -215,7 +219,10 @@ renderer semantics and error contracts.
 ## TypeScript
 
 TypeScript declarations are included; no separate `@types` package is required.
-Literal output modes narrow the renderer's return type.
+
+Literal output modes narrow the renderer's return type. Optional generic input types check the values passed to the renderer. Template-string parsing and validation of incoming data happen at runtime.
+
+Consumer declarations require TypeScript 4.3.5 or later and cover CommonJS, default and named ES module imports, focused imports and browser globals. Use Node16, NodeNext or Bundler resolution on compilers that support those modes. With legacy Node resolution, use `esModuleInterop` for default imports.
 
 ```typescript
 import template = require('go-template-fn');
@@ -229,42 +236,27 @@ const options: template.Options = { outputMode: Math.random() > 0.5 ? 'fragments
 const result: string | unknown[] = template('${name}', options)({ name: 'Guest' });
 ```
 
-Optional generic input types check renderer values, but do not parse template strings
-or validate incoming data at runtime. CommonJS, default and named ES module imports,
-focused imports and browser globals are supported. TypeScript 4.3.5 or later is required;
-use Node16/NodeNext or Bundler resolution on compilers that support those modes, or legacy
-Node resolution with `esModuleInterop` for default imports. See [TypeScript](docs/API.md#typescript)
-for typed values, output modes and declaration limits, and the
-[compiler matrix](https://github.com/fishgoldworks/go-template-fn/blob/master/CONTRIBUTING.md#typescript-compatibility)
-for tested versions.
+See the [typing contracts and examples](docs/API.md#typescript) for typed values, output modes and declaration limits, and the [tested compiler versions](https://github.com/fishgoldworks/go-template-fn/blob/master/CONTRIBUTING.md#typescript-compatibility).
 
 ## Performance
 
-Compile a template once and reuse its renderer:
-
-<!-- prettier-ignore -->
-```javascript
-const status = template("Status: ${state}");
-const first = status({ state: "Ready" });    // => "Status: Ready"
-const second = status({ state: "Paused" });  // => "Status: Paused"
-```
+For repeated rendering, [compile once and render several records](#compile-once-and-render-several-records).
 
 With the default resolver behaviour, the compiler selects specialised string renderers
 for common short messages and repeated single-name placeholders. It selects the rendering
 path during compilation. During rendering, it checks referenced names and writes output
 fragments. A function supplied as `resolveMissing` runs once per absent optional occurrence.
 
-Workloads and byte-for-byte baseline implementations remain under `benchmarks/` for
-repeatable local comparisons. Fast rendering can cost more compilation work and larger
+Fast rendering can cost more compilation work and larger
 bundles; measure the operations your application uses. Inspection reuses the compiled names. Reading them creates a snapshot, and each missing-name check examines the supplied values. One-shot rendering compiles on every call without retaining inspection metadata.
 
-See the [development guide](https://github.com/fishgoldworks/go-template-fn/blob/master/CONTRIBUTING.md#benchmarks) for benchmark commands and output handling. Benchmark timings are not CI thresholds. Deterministic allocation tests protect selected string paths and inspection without claiming zero total allocation.
+The benchmark suite keeps its workloads and baseline implementations in `benchmarks/`. The [benchmark guide](https://github.com/fishgoldworks/go-template-fn/blob/master/CONTRIBUTING.md#benchmarks) covers measurement and interpretation. Separate allocation tests check selected string and inspection paths.
 
 ## Migration
 
-These changes apply when upgrading from 1.1.0.
+These steps apply when upgrading from 1.1.0 to 2.0.0 or later.
 
-- For [script-tag usage](#browser), call `goTemplateFn(...)` or add a local `const template = goTemplateFn` before calling `template(...)`.
+- For [script-tag usage](#browser), call the [`goTemplateFn`](docs/API.md#templatetext-options) global directly or alias it locally with `const template = goTemplateFn`.
 - Replace `exports.template` with `exports.goTemplateFn` in [exports-only UMD hosts](#browser).
 - Replace `returnAsFragments: true` with [`outputMode: "fragments"`](docs/API.md#compiler-parameters). For `false`, use `outputMode: "string"` or omit the option.
 - Convert text inputs to strings where needed. Use an options object and nonempty string delimiters. See [compiler validation](docs/API.md#templatetext-options).
@@ -276,8 +268,7 @@ See the [2.0.0 breaking changes](CHANGELOG.md#breaking-changes) for details.
 
 ## Development
 
-Development uses npm and Node.js 22.16.0 or later within 22.x, or Node.js 24 or later. The contributor compiler is TypeScript 5.8.3. This is separate from
-[consumer runtime support](#runtime-support).
+Use npm for development. Contributor tools require Node.js 22.16.0 or later within 22.x, or Node.js 24 or later. Contributor checks use TypeScript 5.8.3. See [Runtime support](#runtime-support) for consumer requirements.
 
 ```sh
 npm ci
@@ -292,23 +283,27 @@ for documentation-only updates.
 `npm run test:docs` checks both generated files, links, public API coverage,
 executable examples and TypeScript snippets. Both documents ship with the package.
 
+Run the standard verification gate.
+
+```sh
+npm run verify
+```
+
 `npm run verify` builds and packs one candidate, then checks lint, formatting,
 generated documentation, source coverage, declarations, emitted TypeScript consumers,
 build recovery, artefacts, tooling, mutations, package contents and installed consumers.
 `npm run verify:all` adds Chromium, Firefox, WebKit and the release audit against
-the same archive, including the browser bundles and README example.
+the same archive, including the browser bundles and README example. Install the pinned browsers before running the full gate.
 
-The coverage badge measures executable source-line coverage. The documentation badge
-measures public API reference coverage. Neither badge guarantees correctness
-for every input. See the [development guide](https://github.com/fishgoldworks/go-template-fn/blob/master/CONTRIBUTING.md)
-for coverage scope, exact-runtime checks, build recovery, local package use,
-browser setup, release procedures and benchmark commands.
+The coverage badge measures executable source-line coverage. The documentation badge measures public API reference coverage. Neither badge guarantees correctness for every input.
+
+See the [development guide](https://github.com/fishgoldworks/go-template-fn/blob/master/CONTRIBUTING.md) for browser setup, exact-runtime selection, build recovery, release verification and benchmark commands.
 
 ## Further reading
 
-- [Full API documentation](docs/API.md): parameters, return values, errors and examples for every public callable.
-- [Development guide](https://github.com/fishgoldworks/go-template-fn/blob/master/CONTRIBUTING.md): contributor setup, verification, build, release and benchmark procedures.
-- [Changelog](CHANGELOG.md): release and migration notes.
+- [Full API documentation](docs/API.md) covers signatures, parameters, return values, errors and examples.
+- [Changelog](CHANGELOG.md) records release changes and migration notes.
+- [Development guide](https://github.com/fishgoldworks/go-template-fn/blob/master/CONTRIBUTING.md) covers contributor setup, verification, releases and benchmarks.
 
 ## Licence
 

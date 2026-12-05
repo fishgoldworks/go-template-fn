@@ -53,7 +53,11 @@ jobs:
           path: artifacts
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - run: npm run test:package -- --tarball artifacts/go-template-fn-2.0.0.tgz
+      - name: Test the verified candidate on the selected runtime
+        shell: bash
+        run: |
+          archive=$(node scripts/check-ci-candidate.js "$PWD/artifacts")
+          npm run test:package -- --tarball "$archive"
   development-floor:
     needs: candidate
     runs-on: ubuntu-latest
@@ -70,7 +74,11 @@ jobs:
           path: artifacts
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - run: npm run verify -- --tarball artifacts/go-template-fn-2.0.0.tgz
+      - name: Verify the candidate on the contributor floor
+        shell: bash
+        run: |
+          archive=$(node scripts/check-ci-candidate.js "$PWD/artifacts")
+          npm run verify -- --tarball "$archive"
 
   typescript-compatibility:
     needs: candidate

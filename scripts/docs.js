@@ -80,6 +80,12 @@ function render(template, pkg, api, { reference, tocSubsections = [] } = {}) {
     NAME: pkg.name,
     TOC: headings.join('\n'),
     NODE_ENGINE: (pkg.engines && pkg.engines.node) || 'not specified',
+    NODE_MIN_VERSION: /^>=(\d+(?:\.\d+){0,2})$/
+      .exec(pkg.engines?.node)?.[1]
+      .split('.')
+      .concat(['0', '0'])
+      .slice(0, 3)
+      .join('.'),
     DOCS_COUNT: coverage ? String(coverage.total) : '0',
     DOCS_PERCENT: coverage ? coverage.percent : 'n/a',
     DOCS_COLOUR: coverage ? (coverage.percent === '100' ? 'brightgreen' : 'yellow') : 'lightgrey'

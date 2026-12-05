@@ -1,4 +1,4 @@
-# Library development
+# Contributing
 
 [← Back to README](README.md)
 
@@ -124,7 +124,7 @@ the alternate executables; for example, in PowerShell with paths adapted to your
 ```powershell
 $env:TEMPLATE_RUNTIME_NODE = 'C:\runtimes\node-v8.0.0\node.exe'
 $env:TEMPLATE_ESM_NODE = 'C:\runtimes\node-v14.13.0\node.exe'
-npm run test:package -- --tarball artifacts/go-template-fn-2.0.0.tgz
+npm run test:package -- --tarball artifacts/go-template-fn-2.0.1.tgz
 ```
 
 The selected runtimes also execute their emitted TypeScript consumers; compilation uses
@@ -265,7 +265,7 @@ checks the same packed bytes in Chromium, Firefox and WebKit and runs the audit 
 package checks, including all three browser engines, without creating another package:
 
 ```sh
-npm run test:package -- --tarball artifacts/go-template-fn-2.0.0.tgz --browser
+npm run test:package -- --tarball artifacts/go-template-fn-2.0.1.tgz --browser
 ```
 
 Set `PYTHON` to the Python executable containing Playwright when installed-package checks

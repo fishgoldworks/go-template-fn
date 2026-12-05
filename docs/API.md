@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-Full API documentation for [go-template-fn 2.0.0](../CHANGELOG.md).
+Full API documentation for [go-template-fn 2.0.1](../CHANGELOG.md).
 
 [Runtime support](../README.md#runtime-support)
 
@@ -29,7 +29,7 @@ The reference covers 5 public contracts. A `?` marks an optional parameter. Rend
 | API | Description | Returns |
 | --- | --- | --- |
 | [`template(text?, options?)`](#templatetext-options) | **Default and named export.** Compiles a template into a reusable renderer. | **`Function`** — `(values?) => string \| unknown[]`<br><br>A reusable [`renderer`](#renderervalues). The result is a string by default or a fresh raw-fragment array with [`outputMode: "fragments"`](#compiler-parameters). |
-| [`render(text?, values?, options?)`](#templaterendertext-values-options) | **Named export.** Renders a template once. The read-only `.render` property of the default export exposes the same helper, for example `template.render(...)`. | **`string \| unknown[]`**<br><br>The rendered string, or a fresh raw-fragment array with [`outputMode: "fragments"`](#compiler-parameters). |
+| [`render(text?, values?, options?)`](#templaterendertext-values-options) | **Named export.** Renders a template once. The read-only [`.render`](#templaterendertext-values-options) property of the default export exposes the same helper, for example `template.render(...)`. | **`string \| unknown[]`**<br><br>The rendered string, or a fresh raw-fragment array with [`outputMode: "fragments"`](#compiler-parameters). |
 
 ### Compiled renderer
 
@@ -73,7 +73,7 @@ The named `template` export, the default export and the `go-template-fn/template
 provide the same callable compiler. The subpath supports default and named ES module
 imports and returns the compiler directly through CommonJS `require`. These examples use
 `template` as the local name for the compiler. In the browser, the UMD bundle exposes
-the compiler as the global `template`.
+the compiler as the global `goTemplateFn`.
 
 #### Compiler parameters
 
@@ -207,8 +207,8 @@ Renders a template once using supplied values.
 This performs `template(text, options)(values)`, including the selected output mode,
 required names and resolver. It compiles on every call.
 
-Import `render` by name from `go-template-fn`, or call `.render` on the default compiler
-function. In `template.render(...)`, `template` is the local name for that compiler and
+Import `render` by name from `go-template-fn`, or call `.render` on the default [`template`](#templatetext-options)
+compiler. In `template.render(...)`, `template` is the local name for that compiler and
 `render` is the property supplied by the package. The `go-template-fn/render` subpath
 also exports the helper directly, including through CommonJS `require`. The root and
 subpath exports share one function. The compiler's `.render` property is read-only and
@@ -281,7 +281,7 @@ cache**: when rendering the same format repeatedly, compile once using [`templat
 
 Here, `renderer` denotes the function you get from calling the compiler. The examples
 assign it to local variables such as `greet`. The library supplies that function's
-`placeholderNames` property and `findMissingNames(values)` method.
+[`placeholderNames`](#rendererplaceholdernames) property and [`findMissingNames(values)`](#rendererfindmissingnamesvalues) method.
 
 ### `renderer(values?)`
 
@@ -468,7 +468,7 @@ syntax. There is no automatic recursive substitution.
 
 Set `requiredNames: "all"` to require every recognised placeholder, or pass an array
 of names to require selected placeholders. Omit the option, pass `undefined` or pass
-an empty array to leave every placeholder optional. Both `template` and `render`
+an empty array to leave every placeholder optional. Both [`template`](#templatetext-options) and [`render`](#templaterendertext-values-options)
 accept the option in string and fragment modes.
 
 Compilation snapshots the array and ignores duplicate names. Each entry must be a
@@ -525,7 +525,7 @@ try {
 ```
 
 Rendering checks required presence as it reaches each name in template order. The first
-absent required name throws a fresh `MissingValueError`. Earlier value getters and optional
+absent required name throws a fresh [`MissingValueError`](#missing-value-error). Earlier value getters and optional
 resolver calls may already have run. An error from an earlier getter, resolver or descriptor
 trap propagates unchanged. In string mode, this check happens before output conversion.
 An own enumerable property containing `null` or `undefined` satisfies the presence requirement.
@@ -643,7 +643,7 @@ const result: string | unknown[] = template('${name}', options)({ name: 'Guest' 
 ```
 
 CommonJS imports, default and named ES module imports, focused imports and the
-browser-global [`goTemplateFn`](../README.md#browser) declaration are checked by the type fixtures. TypeScript 4.3.5
+browser-global [`goTemplateFn`](#templatetext-options) declaration are checked by the type fixtures. TypeScript 4.3.5
 is the minimum consumer compiler. Modern Node16/NodeNext and Bundler resolution use the
 package export map. Native ES module imports use an ESM declaration and work without
 synthetic defaults in Bundler mode. Older compilers use legacy Node resolution, with `esModuleInterop`
@@ -689,7 +689,7 @@ When you keep a resolver's inferred function type, its `this` type can include `
 A function typed as returning `void` can still return an object at runtime. The inferred
 resolver can accept that result as a receiver through `call`, `apply` or `bind`. To make those
 helpers reject the receiver, assign the inferred callback to a variable annotated as
-`MissingResolver`. This check requires `strictFunctionTypes` and `strictBindCallApply`, both
+[`MissingResolver`](#resolve-missing-values). This check requires `strictFunctionTypes` and `strictBindCallApply`, both
 enabled by `strict`.
 
 ```typescript
@@ -718,11 +718,11 @@ resolver.call(undefined, 'status', '[[status]]'); // '[[status]]'
 // resolver.call(getReceiver(), 'status', '[[status]]'); // TypeScript error under strict checking.
 ```
 
-Even with `strict` enabled, TypeScript can accept some generic overloads as `MissingResolver`
+Even with `strict` enabled, TypeScript can accept some generic overloads as [`MissingResolver`](#resolve-missing-values)
 when the function needs an object receiver for certain placeholder names.
 The renderer calls every resolver without a receiver, so the function can throw
 when it encounters one of those names. This limitation also applies with an explicit
-`MissingResolver` annotation. Capture the receiver in a wrapper such as
+[`MissingResolver`](#resolve-missing-values) annotation. Capture the receiver in a wrapper such as
 `(name, placeholder) => state.resolve(name, placeholder)`. Make sure the method can handle
 every placeholder name the renderer can supply.
 
@@ -788,7 +788,7 @@ before forwarding it. The runtime checks the actual value even when its type has
 
 #### Renderer types
 
-[`StringRenderer<Values>`](#renderer-types) returns strings, [`FragmentRenderer<Values>`](#renderer-types) returns raw-fragment arrays, and [`Renderer<Values>`](#renderer-types) supports either output. Their default type parameter preserves the original untyped signatures. Compilation returns a `CompiledRenderer` with read-only inspection metadata. Use the plain callable types when writing wrappers that return a new function.
+`StringRenderer<Values>` returns strings, `FragmentRenderer<Values>` returns raw-fragment arrays, and `Renderer<Values>` supports either output. Their default type parameter preserves the original untyped signatures. Compilation returns a `CompiledRenderer` with read-only inspection metadata. Use the plain callable types when writing wrappers that return a new function.
 
 Keep the original compiled function for inspection when using `bind()` or a wrapper.
 The bound function has no inspection properties, even when TypeScript exposes them
@@ -830,7 +830,7 @@ signature so explicit unions and custom implementations retain their input types
 
 When `Values` is still generic, TypeScript 5.8.3 cannot fully resolve that conditional
 signature. A wrapper can call `renderer(value)` directly. For tuple forwarding, use
-[`ValueArguments<Values>`](#forward-generic-renderer-arguments) and explicitly describe the matching callable signature:
+`ValueArguments<Values>` and explicitly describe the matching callable signature:
 
 ```typescript
 function forward<Values>(
@@ -844,7 +844,7 @@ function forward<Values>(
 const greeting = forward(template<{ name: string }>('Hello ${name}!'), { name: 'Reader' });
 ```
 
-Generic helpers that construct argument tuples should return [`ValueArguments<Values>`](#forward-generic-renderer-arguments)
+Generic helpers that construct argument tuples should return `ValueArguments<Values>`
 instead of `Parameters<typeof renderer>`. Declare their output as `string`, `unknown[]`
 or `string | unknown[]`, according to the renderer mode, instead of an unresolved
 `ReturnType`. Generic decorators and wrappers returning a bound renderer also need an
@@ -865,7 +865,7 @@ explicitly, for example `decorate<Row | undefined>(renderer)`. Inference may oth
 choose `Row` and require a values argument on the returned renderer.
 
 These assertions describe the same values and output contract; they must not be used to
-claim a different input or output type. [`ValueArguments`](#forward-generic-renderer-arguments) preserves the required-versus-optional
+claim a different input or output type. `ValueArguments` preserves the required-versus-optional
 values rule. Apply the same pattern to [`FragmentRenderer<Values>`](#renderer-types) with `unknown[]`, or
 [`Renderer<Values>`](#renderer-types) with `string | unknown[]`.
 
@@ -892,7 +892,7 @@ const pieces: unknown[] = template.render<{ count: number }>(
 ```
 
 String-mode one-shot wrappers can forward optional options directly, including with
-`exactOptionalPropertyTypes`. [`OneShotArguments<Values>`](#forward-one-shot-render-arguments) also accepts explicit `undefined`
+`exactOptionalPropertyTypes`. `OneShotArguments<Values>` also accepts explicit `undefined`
 for the options element in concrete tuples and generic tuple builders; omission of values
 still depends on the input type.
 

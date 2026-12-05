@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1
+
+- TypeScript now rejects `Function` and structurally compatible inputs to `findMissingNames`. If
+  your data has those members, pass a separate object containing the placeholder values.
+
 ## 2.0.0
 
 Changes below are relative to the published 1.1.0 release.

@@ -33,11 +33,14 @@ test('generation is repeatable and check rejects drift without writing', () => {
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ ...pkg, private: true }));
     fs.writeFileSync(
       path.join(root, 'scripts/README.template.md'),
-      '# Fixture\n{{VERSION}} {{NODE_ENGINE}}\n{{TOC}}\n## Usage\ntext\n## API summary\n{{API_SUMMARY}}\n'
+      '# Fixture\n{{VERSION}} {{NODE_ENGINE}} {{NODE_MIN_VERSION}}\n{{TOC}}\n## Usage\ntext\n## API summary\n{{API_SUMMARY}}\n'
     );
     generate({ root });
     const before = fs.readFileSync(path.join(root, 'README.md'));
-    assert.ok(before.toString().includes('2.3.4 >=8.0.0'), 'Consumer docs use the published runtime requirement.');
+    assert.ok(
+      before.toString().includes('2.3.4 >=8.0.0 8.0.0'),
+      'Consumer docs use the published runtime requirement.'
+    );
     assert.ok(
       !before.toString().includes('>=18'),
       'Private contributor requirements must not leak into consumer docs.'

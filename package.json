@@ -1,6 +1,6 @@
 {
   "name": "go-template-fn",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "description": "Render text templates with named placeholders, returning a string or an array of text and raw values.",
   "license": "MIT",
@@ -11,7 +11,9 @@
   "keywords": [
     "template",
     "string template",
-    "string interpolation"
+    "string interpolation",
+    "named placeholders",
+    "compiled templates"
   ],
   "homepage": "https://github.com/fishgoldworks/go-template-fn",
   "repository": {
