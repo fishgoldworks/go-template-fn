@@ -132,7 +132,7 @@ test('release notes agree with the advertised native ESM support floors', () => 
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
   const notes = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
   const advertised =
-    /Native default and named imports work on Node\.js ([\d.]+) or later, or Node\.js ([\d.]+)\+ within 12\.x/.exec(
+    /^\| ES modules \| Native default and named imports work on Node\.js ([\d.]+) or later, or Node\.js 12\.x from ([\d.]+)\./m.exec(
       readme
     );
   assert.ok(advertised, 'The README must identify both native ESM support floors.');
